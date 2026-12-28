@@ -220,6 +220,18 @@ export interface SnotelReading {
   date: string;
 }
 
+export type RunoutZoneClass = 'none' | 'runout' | 'track' | 'release';
+
+export interface RunoutExposure {
+  zone: RunoutZoneClass;
+  exposureScore: number; // 0..1
+  overheadDropM: number;
+  overheadDistM: number;
+  alphaAngleDeg: number;
+  overheadDangerScore: number;
+  summary: string;
+}
+
 export interface SlopeInspection {
   lat: number;
   lng: number;
@@ -238,10 +250,11 @@ export interface SlopeInspection {
   weather: SlopeWeather | null;
   snotel: SnotelReading | null;
   snowobs: SnowobsStation | null;
+  runout: RunoutExposure | null;
   observations: FieldObservation[];
 }
 
-export type OverlayMode = 'danger' | 'slope' | 'aspect' | 'zones';
+export type OverlayMode = 'danger' | 'paths' | 'slope' | 'aspect' | 'zones';
 
 export interface RoutePoint {
   lng: number;
@@ -250,6 +263,7 @@ export interface RoutePoint {
   slopeDeg: number;
   aspectCardinal: Aspect;
   dangerScore: number;
+  runoutZone?: RunoutZoneClass;
   cumulativeDistanceM: number;
 }
 
@@ -262,6 +276,7 @@ export interface PlannedRoute {
   avgDangerScore: number;
   peakDangerScore: number;
   highDangerDistanceM: number;
+  runoutExposureDistanceM?: number;
   computationMs: number;
 }
 

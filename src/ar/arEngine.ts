@@ -16,6 +16,12 @@ import {
   metersPerPixel,
   TILE_SIZE,
 } from '../terrain/demMath';
+import {
+  computeAvalanchePathsGrid,
+  writeAvalanchePathPixel,
+} from '../terrain/runoutModel';
+
+export type ArOverlayMode = 'danger' | 'paths' | 'off';
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -39,6 +45,7 @@ export interface ArTerrainGrid {
   aspect: Float32Array;
   danger: Float32Array;
   rgba: Uint8ClampedArray;
+  pathsRgba: Uint8ClampedArray;
 }
 
 export interface ArHitSample {
@@ -232,6 +239,12 @@ export async function buildArTerrainGrid(
     }
   }
 
+  const pathsGrid = computeAvalanchePathsGrid(size, size, cellM, elev, slope, danger);
+  const pathsRgba = new Uint8ClampedArray(size * size * 4);
+  for (let i = 0; i < size * size; i++) {
+    writeAvalanchePathPixel(pathsRgba, i * 4, pathsGrid.zoneClass[i], pathsGrid.exposure[i]);
+  }
+
   const centerIdx = Math.floor(half) * size + Math.floor(half);
   const groundElevM = elev[centerIdx] || 0;
 
@@ -247,6 +260,7 @@ export async function buildArTerrainGrid(
     aspect,
     danger,
     rgba,
+    pathsRgba,
   };
 }
 
@@ -260,13 +274,16 @@ export function renderArTerrainFrame(
   grid: ArTerrainGrid,
   pose: ArPose,
   opacity: number,
-  showTerrainOverlay: boolean,
+  overlayMode: ArOverlayMode,
   route: PlannedRoute | null,
-  stations: ArStationPin[]
+  stations: ArStationPin[],
+  dpr = 1
 ): ArHitBuffer {
   const width = ctx.canvas.width;
   const height = ctx.canvas.height;
   ctx.clearRect(0, 0, width, height);
+  const showTerrainOverlay = overlayMode !== 'off';
+  const colorBuf = overlayMode === 'paths' ? grid.pathsRgba : grid.rgba;
 
   const cols = offscreen.width;
   const rows = offscreen.height;
@@ -282,7 +299,9 @@ export function renderArTerrainFrame(
   const pixels = imgData.data;
 
   const vFovRad = pose.vFovDeg * DEG2RAD;
-  const focalRows = (rows * 0.5) / Math.tan(vFovRad * 0.5);
+  const tanHalfVFov = Math.tan(vFovRad * 0.5);
+  const focalRows = (rows * 0.5) / tanHalfVFov;
+  const focalPx = (height * 0.5) / tanHalfVFov;
   const pitchRad = pose.pitchDeg * DEG2RAD;
   const headingRad = pose.headingDeg * DEG2RAD;
   const halfSize = grid.size * 0.5;
@@ -292,8 +311,9 @@ export function renderArTerrainFrame(
   const skylineY = new Int16Array(cols).fill(rows);
 
   for (let col = 0; col < cols; col++) {
-    const dx = col + 0.5 - cols * 0.5;
-    const relAz = Math.atan2(dx, focalRows);
+    // Use true canvas width/focalPx so terrain matches projectWorldPointToScreen at every aspect ratio (portrait or landscape)
+    const dxPx = ((col + 0.5) / cols - 0.5) * width;
+    const relAz = Math.atan2(dxPx, focalPx);
     const cosRelAz = Math.cos(relAz);
     const az = headingRad + relAz;
     const dirE = Math.sin(az);
@@ -325,10 +345,10 @@ export function renderArTerrainFrame(
           const yStart = Math.max(0, screenY);
           const yEnd = Math.min(rows, yBuffer);
           const p = cellIdx * 4;
-          const cr = grid.rgba[p];
-          const cg = grid.rgba[p + 1];
-          const cb = grid.rgba[p + 2];
-          const ca = grid.rgba[p + 3];
+          const cr = colorBuf[p];
+          const cg = colorBuf[p + 1];
+          const cb = colorBuf[p + 2];
+          const ca = colorBuf[p + 3];
           // Subtle distance haze attenuation
           const distFade = Math.max(0.35, 1 - dist / (maxDist * 1.15));
           const finalA = showTerrainOverlay
@@ -390,13 +410,21 @@ export function renderArTerrainFrame(
   }
 
   // Project and render planned safe uphill route in 3D AR space
+  const cssW = width / dpr;
+  const cssH = height / dpr;
   if (route && route.points.length >= 2) {
-    drawArRoute(ctx, grid, pose, route, hitBuffer, width, height);
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    drawArRoute(ctx, grid, pose, route, hitBuffer, cssW, cssH);
+    ctx.restore();
   }
 
   // Project and render nearby SNOTEL / Snowobs floating station callouts
   if (stations.length > 0) {
-    drawArStations(ctx, grid, pose, stations, width, height);
+    ctx.save();
+    ctx.scale(dpr, dpr);
+    drawArStations(ctx, grid, pose, stations, cssW, cssH);
+    ctx.restore();
   }
 
   return hitBuffer;

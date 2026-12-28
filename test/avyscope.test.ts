@@ -7,6 +7,7 @@ import {
   type ArTerrainGrid,
 } from '../src/ar/arEngine';
 import { solveSafeUphillGrid } from '../src/routing/uphillRouter';
+import { computeAvalanchePathsGrid } from '../src/terrain/runoutModel';
 import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
 import { parseNacLocationRose, parseNacWarning } from '../src/sources/avalancheOrg';
 import { parseCaamlBulletins } from '../src/sources/eawsEuregio';
@@ -375,6 +376,7 @@ describe('AR camera projection & tap hit-testing', () => {
       aspect,
       danger,
       rgba: new Uint8ClampedArray(size * size * 4),
+      pathsRgba: new Uint8ClampedArray(size * size * 4),
     };
     const hitBuffer: ArHitBuffer = {
       cols: 10,
@@ -393,5 +395,81 @@ describe('AR camera projection & tap hit-testing', () => {
 
     // Sky tap returns null
     expect(lookupArHit(grid, hitBuffer, 0.1, 0.1)).toBeNull();
+  });
+});
+
+describe('Avalanche path propagation & runout-aware routing', () => {
+  it('propagates a steep starting zone downslope into a flat valley runout within alpha >= 18 deg', () => {
+    // 25x25 grid, 30m cells: top rows steep 38 deg release zone, middle/bottom rows flat valley floor
+    const w = 25;
+    const h = 25;
+    const cellM = 30;
+    const elev = new Float32Array(w * h);
+    const slope = new Float32Array(w * h);
+    const danger = new Float32Array(w * h);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (y <= 6) {
+          // Steep 38 deg starting zone dropping south (y increasing)
+          elev[idx] = 3000 - y * 24;
+          slope[idx] = 38;
+          danger[idx] = 3.2;
+        } else {
+          // Gentle 6 deg valley runout floor
+          elev[idx] = 3000 - 6 * 24 - (y - 6) * 3;
+          slope[idx] = 6;
+          danger[idx] = 0.0;
+        }
+      }
+    }
+
+    const paths = computeAvalanchePathsGrid(w, h, cellM, elev, slope, danger);
+    // Starting zone classified as release (3)
+    expect(paths.zoneClass[3 * w + 12]).toBe(3);
+    // Flat valley floor just below start zone (y=9) is in runout (1) with alpha >= 18 deg
+    expect(paths.zoneClass[9 * w + 12]).toBe(1);
+    expect(paths.alphaDeg[9 * w + 12]).toBeGreaterThanOrEqual(18);
+    expect(paths.overheadDropM[9 * w + 12]).toBeGreaterThan(50);
+    // Far valley floor (y=24) has alpha < 18 deg -> safe (0)
+    expect(paths.zoneClass[24 * w + 12]).toBe(0);
+  });
+
+  it('routes around a flat valley floor that lies in an overhead avalanche runout zone', () => {
+    const w = 21;
+    const h = 21;
+    const elev = new Float32Array(w * h).fill(2500);
+    const slope = new Float32Array(w * h).fill(10);
+    const danger = new Float32Array(w * h).fill(0.1);
+    const runout = new Float32Array(w * h).fill(0);
+    const overheadDanger = new Float32Array(w * h).fill(0);
+
+    // Put a runout fan directly across the middle of the direct path (x=6..14, y=8..12)
+    for (let y = 8; y <= 12; y++) {
+      for (let x = 6; x <= 14; x++) {
+        runout[y * w + x] = 0.9;
+        overheadDanger[y * w + x] = 3.5;
+      }
+    }
+
+    const path = solveSafeUphillGrid(
+      w,
+      h,
+      30,
+      elev,
+      slope,
+      danger,
+      2,
+      10,
+      18,
+      10,
+      6.0,
+      runout,
+      overheadDanger
+    );
+    expect(path).not.toBeNull();
+    const entersRunout = path!.some(([x, y]) => runout[y * w + x] > 0.5);
+    expect(entersRunout).toBe(false);
   });
 });

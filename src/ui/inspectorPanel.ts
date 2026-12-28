@@ -2,6 +2,7 @@ import {
   DANGER_COLORS,
   DANGER_LABELS,
   ELEVATION_BAND_LABELS,
+  type RunoutExposure,
   type SlopeInspection,
 } from '../types';
 import { renderAspectRoseSvg } from './roseSvg';
@@ -12,6 +13,33 @@ function esc(str: string): string {
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;');
+}
+
+function renderRunoutBlock(runout: RunoutExposure | null): string {
+  if (!runout) return '';
+  const meta: Record<RunoutExposure['zone'], { label: string; color: string; bg: string }> = {
+    release: { label: 'Starting Zone (≥30°)', color: '#fb7185', bg: 'rgba(225,29,72,0.16)' },
+    track: { label: 'Avalanche Track / Gully', color: '#c084fc', bg: 'rgba(168,85,247,0.16)' },
+    runout: { label: 'Runout Zone (α≥18°)', color: '#22d3ee', bg: 'rgba(6,182,212,0.16)' },
+    none: { label: 'Outside Modeled Paths', color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' },
+  };
+  const m = meta[runout.zone];
+  const stats =
+    runout.zone === 'track' || runout.zone === 'runout'
+      ? `<div style="display:flex;gap:10px;margin-top:6px;font-size:11px;color:#cbd5e1">
+           <span>Overhead Drop: <strong>${runout.overheadDropM} m</strong></span>
+           <span>Alpha Angle: <strong>${runout.alphaAngleDeg.toFixed(1)}°</strong></span>
+         </div>`
+      : '';
+  return `
+    <div class="section-block">
+      <div class="section-title">
+        <span>Overhead &amp; Avalanche Path Exposure</span>
+        <span style="font-size:10px;font-weight:700;padding:2px 7px;border-radius:999px;color:${m.color};background:${m.bg}">${m.label}</span>
+      </div>
+      <div style="font-size:12px;color:#cbd5e1;line-height:1.45">${esc(runout.summary)}${stats}</div>
+    </div>
+  `;
 }
 
 export function renderInspectorPanel(
@@ -358,6 +386,8 @@ export function renderInspectorPanel(
       <div class="section-title"><span>Why This Slope Has This Rating</span></div>
       <div class="factor-list">${factorsHtml}</div>
     </div>
+
+    ${renderRunoutBlock(insp.runout)}
 
     <div class="section-block">
       <div class="section-title">

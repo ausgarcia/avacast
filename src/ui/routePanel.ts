@@ -69,13 +69,15 @@ export function renderRoutePanel(
           <div class="stat-lbl">Peak Danger</div>
         </div>
         <div class="stat-box">
-          <div class="stat-val">${Math.round(r.highDangerDistanceM)} m</div>
-          <div class="stat-lbl">High-Risk Exp</div>
+          <div class="stat-val" style="color:${
+            (r.runoutExposureDistanceM ?? 0) > 150 ? '#22d3ee' : '#e2e8f0'
+          }">${Math.round(r.runoutExposureDistanceM ?? 0)} m</div>
+          <div class="stat-lbl">Runout Path</div>
         </div>
       </div>
       ${renderRouteProfileSvg(r)}
       <div style="font-size:10px;color:#94a3b8;margin-top:5px">
-        Computed in ${r.computationMs} ms · avoids steep high-danger aspects
+        Computed in ${r.computationMs} ms · avoids steep slopes, overhead start zones &amp; runout paths
       </div>
     `;
   }

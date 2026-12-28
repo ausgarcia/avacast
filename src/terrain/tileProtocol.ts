@@ -12,6 +12,7 @@ import {
   tileToBbox,
   tileToLngLat,
 } from './demMath';
+import { computeAvalanchePathsGrid, writeAvalanchePathPixel } from './runoutModel';
 
 let protocolRegistered = false;
 let currentAggregator: AvalancheAggregator | null = null;
@@ -110,7 +111,7 @@ export function registerAvyTileProtocol(
     // Coarse 8x8 forecast lookup grid when multiple/partial zones overlap tile
     const COARSE = 8;
     const coarseFc: Array<NormalizedForecast | null> = [];
-    if (!singleForecast && candidates.length > 0 && mode === 'danger') {
+    if (!singleForecast && candidates.length > 0 && (mode === 'danger' || mode === 'paths')) {
       for (let cy = 0; cy < COARSE; cy++) {
         for (let cx = 0; cx < COARSE; cx++) {
           const [lng, lat] = tileToLngLat(
@@ -128,6 +129,66 @@ export function registerAvyTileProtocol(
           coarseFc.push(found);
         }
       }
+    }
+
+    // Special path-propagation pass for Avalanche Paths & Runouts overlay
+    if (mode === 'paths') {
+      const GRID = 128; // 2px step per tile -> ~3ms topological runout propagation
+      const stepPx = TILE_SIZE / GRID;
+      const gElev = new Float32Array(GRID * GRID);
+      const gSlope = new Float32Array(GRID * GRID);
+      const gDanger = new Float32Array(GRID * GRID);
+      const gridCellM = (cellM * stepPx) / subScale;
+
+      for (let gy = 0; gy < GRID; gy++) {
+        const py = gy * stepPx;
+        const demPy = Math.min(TILE_SIZE - 1, Math.floor(subOffY + py / subScale));
+        const cy = Math.min(COARSE - 1, Math.floor((py / TILE_SIZE) * COARSE));
+        for (let gx = 0; gx < GRID; gx++) {
+          const px = gx * stepPx;
+          const demPx = Math.min(TILE_SIZE - 1, Math.floor(subOffX + px / subScale));
+          const { elevationM, slopeDeg, aspectDeg } = computeSlopeAndAspect(
+            elev,
+            TILE_SIZE,
+            TILE_SIZE,
+            demPx,
+            demPy,
+            cellM
+          );
+          const gi = gy * GRID + gx;
+          gElev[gi] = elevationM;
+          gSlope[gi] = slopeDeg;
+          let fc: NormalizedForecast | null = singleForecast;
+          if (!fc && coarseFc.length > 0) {
+            const cx = Math.min(COARSE - 1, Math.floor((px / TILE_SIZE) * COARSE));
+            fc = coarseFc[cy * COARSE + cx];
+          }
+          gDanger[gi] = evaluateSlopeDangerFast(elevationM, slopeDeg, aspectDeg, fc).dangerScore;
+        }
+      }
+
+      const paths = computeAvalanchePathsGrid(GRID, GRID, gridCellM, gElev, gSlope, gDanger);
+      const tmp = new Uint8ClampedArray(4);
+      for (let gy = 0; gy < GRID; gy++) {
+        const py0 = gy * stepPx;
+        for (let gx = 0; gx < GRID; gx++) {
+          const gi = gy * GRID + gx;
+          writeAvalanchePathPixel(tmp, 0, paths.zoneClass[gi], paths.exposure[gi]);
+          if (tmp[3] === 0) continue;
+          const px0 = gx * stepPx;
+          for (let dy = 0; dy < stepPx; dy++) {
+            for (let dx = 0; dx < stepPx; dx++) {
+              const j = ((py0 + dy) * TILE_SIZE + (px0 + dx)) * 4;
+              rgba[j] = tmp[0];
+              rgba[j + 1] = tmp[1];
+              rgba[j + 2] = tmp[2];
+              rgba[j + 3] = tmp[3];
+            }
+          }
+        }
+      }
+
+      return { data: await encodePng(rgba) };
     }
 
     // Render every pixel (2px step at z<=10 for instant interactivity, 1px at z>=11)

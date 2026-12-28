@@ -9,6 +9,10 @@ import {
   TILE_SIZE,
   tileToLngLat,
 } from '../terrain/demMath';
+import {
+  computeAvalanchePathsGrid,
+  zoneClassToName,
+} from '../terrain/runoutModel';
 import type { NormalizedForecast, PlannedRoute, RoutePoint } from '../types';
 
 class MinHeap {
@@ -95,7 +99,9 @@ export function solveSafeUphillGrid(
   startY: number,
   endX: number,
   endY: number,
-  dangerWeight = 6.0
+  dangerWeight = 6.0,
+  runoutExposure?: Float32Array,
+  overheadDanger?: Float32Array
 ): Array<[number, number]> | null {
   const total = width * height;
   const startIdx = startY * width + startX;
@@ -169,6 +175,15 @@ export function solveSafeUphillGrid(
       // 3. Avalanche danger exposure penalty (nonlinear to aggressively dodge red/orange slopes)
       if (localDanger > 0.35) {
         cost += distM * Math.pow(localDanger, 2.35) * dangerWeight;
+      }
+
+      // 4. Overhead release-zone & runout path penalty (avoid gullies/fans beneath steep faces)
+      if (runoutExposure) {
+        const rx = runoutExposure[nIdx];
+        if (rx > 0.14) {
+          const ohD = overheadDanger ? Math.max(0.8, overheadDanger[nIdx]) : 1.6;
+          cost += distM * Math.pow(rx, 1.55) * ohD * dangerWeight * 0.95;
+        }
       }
 
       const tentativeG = curG + cost;
@@ -288,6 +303,8 @@ export async function planSafeUphillRoute(
     }
   }
 
+  const paths = computeAvalanchePathsGrid(width, height, cellSizeM, elev, slope, danger);
+
   const startGx = Math.max(0, Math.min(width - 1, Math.round((sPxX - minPxX) / stride)));
   const startGy = Math.max(0, Math.min(height - 1, Math.round((sPxY - minPxY) / stride)));
   const endGx = Math.max(0, Math.min(width - 1, Math.round((ePxX - minPxX) / stride)));
@@ -304,7 +321,9 @@ export async function planSafeUphillRoute(
     startGy,
     endGx,
     endGy,
-    options.dangerWeight ?? 6.0
+    options.dangerWeight ?? 6.0,
+    paths.exposure,
+    paths.overheadDanger
   );
 
   if (!rawPath || rawPath.length < 2) {
@@ -319,6 +338,7 @@ export async function planSafeUphillRoute(
   let dangerWeightedSum = 0;
   let peakDangerScore = 0;
   let highDangerDistanceM = 0;
+  let runoutExposureDistanceM = 0;
 
   for (let i = 0; i < rawPath.length; i++) {
     const [gx, gy] = rawPath[i];
@@ -330,6 +350,7 @@ export async function planSafeUphillRoute(
     const sl = slope[idx];
     const as = aspect[idx];
     const dg = danger[idx];
+    const rz = zoneClassToName(paths.zoneClass[idx]);
 
     if (i > 0) {
       const prev = points[i - 1];
@@ -340,6 +361,7 @@ export async function planSafeUphillRoute(
       else elevationLossM += Math.abs(dz);
       dangerWeightedSum += ((prev.dangerScore + dg) / 2) * segM;
       if (dg >= 2.5) highDangerDistanceM += segM;
+      if (rz !== 'none') runoutExposureDistanceM += segM;
     }
 
     if (sl > maxSlopeDeg) maxSlopeDeg = sl;
@@ -352,6 +374,7 @@ export async function planSafeUphillRoute(
       slopeDeg: Math.round(sl * 10) / 10,
       aspectCardinal: degreesToAspect(as),
       dangerScore: Math.round(dg * 100) / 100,
+      runoutZone: rz,
       cumulativeDistanceM: Math.round(totalDistanceM),
     });
   }
@@ -368,6 +391,7 @@ export async function planSafeUphillRoute(
         : 0,
     peakDangerScore: Math.round(peakDangerScore * 100) / 100,
     highDangerDistanceM: Math.round(highDangerDistanceM),
+    runoutExposureDistanceM: Math.round(runoutExposureDistanceM),
     computationMs: Math.round(performance.now() - t0),
   };
 }

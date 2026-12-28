@@ -13,6 +13,7 @@ import {
   lookupArHit,
   renderArTerrainFrame,
   type ArHitBuffer,
+  type ArOverlayMode,
   type ArPose,
   type ArStationPin,
   type ArTerrainGrid,
@@ -57,8 +58,8 @@ export class ArController {
   private rawHeadingDeg = 0;
   private rawPitchDeg = 4;
   private headingOffsetDeg = 0;
-  private opacity = 0.52;
-  private showTerrainOverlay = true;
+  private opacity = 0.56;
+  private overlayMode: ArOverlayMode = 'danger';
   private vFovDeg = 54;
 
   // Drag-to-aim state (desktop or manual override)
@@ -120,7 +121,7 @@ export class ArController {
           </label>
         </div>
         <div class="ar-bottom-actions">
-          <button id="ar-overlay-toggle" class="mini-btn active" type="button">Slope Drape: ON</button>
+          <button id="ar-overlay-toggle" class="mini-btn active" type="button">Drape: Danger</button>
           <button id="ar-inspect-center" class="mini-btn" type="button">Inspect Crosshair</button>
         </div>
       </div>
@@ -145,11 +146,19 @@ export class ArController {
     });
 
     this.overlayToggleBtn.addEventListener('click', () => {
-      this.showTerrainOverlay = !this.showTerrainOverlay;
-      this.overlayToggleBtn.classList.toggle('active', this.showTerrainOverlay);
-      this.overlayToggleBtn.textContent = this.showTerrainOverlay
-        ? 'Slope Drape: ON'
-        : 'Slope Drape: OFF';
+      if (this.overlayMode === 'danger') {
+        this.overlayMode = 'paths';
+        this.overlayToggleBtn.classList.add('active');
+        this.overlayToggleBtn.textContent = 'Drape: Avy Paths';
+      } else if (this.overlayMode === 'paths') {
+        this.overlayMode = 'off';
+        this.overlayToggleBtn.classList.remove('active');
+        this.overlayToggleBtn.textContent = 'Drape: OFF';
+      } else {
+        this.overlayMode = 'danger';
+        this.overlayToggleBtn.classList.add('active');
+        this.overlayToggleBtn.textContent = 'Drape: Danger';
+      }
     });
 
     const opacitySlider = this.deps.container.querySelector(
@@ -404,6 +413,16 @@ export class ArController {
     this.canvasEl.height = Math.round(h * dpr);
     this.canvasEl.style.width = `${w}px`;
     this.canvasEl.style.height = `${h}px`;
+
+    // Match offscreen raymarch buffer to screen aspect ratio (~42k pixels) for crisp portrait & landscape AR
+    const aspect = Math.max(0.35, Math.min(2.8, w / Math.max(1, h)));
+    const targetPx = 42000;
+    const rows = Math.max(120, Math.min(320, Math.round(Math.sqrt(targetPx / aspect))));
+    const cols = Math.max(120, Math.min(320, Math.round(rows * aspect)));
+    if (this.offscreen.width !== cols || this.offscreen.height !== rows) {
+      this.offscreen.width = cols;
+      this.offscreen.height = rows;
+    }
   };
 
   private renderFrame() {
@@ -424,15 +443,17 @@ export class ArController {
     const ctx = this.canvasEl.getContext('2d');
     if (!ctx) return;
 
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
     this.hitBuffer = renderArTerrainFrame(
       ctx,
       this.offscreen,
       this.grid,
       pose,
       this.opacity,
-      this.showTerrainOverlay,
+      this.overlayMode,
       this.deps.getPlannedRoute(),
-      this.stations
+      this.stations,
+      dpr
     );
 
     // Update live center-crosshair slope readout
