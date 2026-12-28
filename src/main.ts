@@ -8,7 +8,11 @@ maplibregl.setWorkerUrl(workerUrl);
 import { AvalancheAggregator } from './sources/aggregator';
 import { degreesToAspect } from './sources/geoUtils';
 import { fetchSlopeWeather } from './sources/openMeteo';
-import { fetchNearestSnotel } from './sources/snotel';
+import {
+  fetchAllSnotelStationsGeoJson,
+  fetchNearestSnotel,
+  fetchSnotelReadingByTriplet,
+} from './sources/snotel';
 import {
   evaluateSlopeWithAttribution,
   scoreToLevel,
@@ -22,6 +26,7 @@ import {
   type NormalizedForecast,
   type OverlayMode,
   type SlopeInspection,
+  type SourceId,
 } from './types';
 import { renderInspectorPanel } from './ui/inspectorPanel';
 import { renderRoutePanel, type RoutePanelState } from './ui/routePanel';
@@ -53,6 +58,23 @@ let tileVersion = 1;
 let overlayOpacity = 0.78;
 let terrainExaggeration = 1.3;
 let refreshTimer: number | null = null;
+
+// Independent direct-data layer visibility flags
+const layerVis = {
+  slopeOverlay: true,
+  zoneFills: false,
+  zoneOutlines: true,
+  snotelStations: true,
+};
+let snotelStationCount = 0;
+
+const SOURCE_ACCENT: Record<SourceId, string> = {
+  'avalanche-org': '#38bdf8',
+  'avalanche-canada': '#f43f5e',
+  'slf-switzerland': '#f59e0b',
+  'eaws-euregio': '#a855f7',
+  'varsom-norway': '#10b981',
+};
 
 const routeState: RoutePanelState = {
   active: false,
@@ -160,29 +182,49 @@ function updateAvyTileSource() {
   if (src) {
     src.setTiles([avyTileUrl()]);
   }
-  const zoneFillVis = overlayMode === 'zones' ? 'visible' : 'none';
+  const showZoneFills = overlayMode === 'zones' || layerVis.zoneFills;
+  const showOverlay = overlayMode !== 'zones' && layerVis.slopeOverlay;
   if (map.getLayer('avy-zones-fill')) {
-    map.setLayoutProperty('avy-zones-fill', 'visibility', zoneFillVis);
+    map.setLayoutProperty(
+      'avy-zones-fill',
+      'visibility',
+      showZoneFills ? 'visible' : 'none'
+    );
+  }
+  if (map.getLayer('avy-zones-outline')) {
+    map.setLayoutProperty(
+      'avy-zones-outline',
+      'visibility',
+      layerVis.zoneOutlines ? 'visible' : 'none'
+    );
   }
   if (map.getLayer('avy-overlay-layer')) {
     map.setLayoutProperty(
       'avy-overlay-layer',
       'visibility',
-      overlayMode === 'zones' ? 'none' : 'visible'
+      showOverlay ? 'visible' : 'none'
     );
     map.setPaintProperty('avy-overlay-layer', 'raster-opacity', overlayOpacity);
+  }
+  if (map.getLayer('snotel-circles')) {
+    map.setLayoutProperty(
+      'snotel-circles',
+      'visibility',
+      layerVis.snotelStations ? 'visible' : 'none'
+    );
   }
 }
 
 function buildZonesGeoJson(): FeatureCollection {
   return {
     type: 'FeatureCollection',
-    features: aggregator.getAllForecasts().map((fc) => ({
+    features: aggregator.getVisibleForecasts().map((fc) => ({
       type: 'Feature',
       id: fc.id,
       properties: {
         id: fc.id,
         name: fc.zoneName,
+        source: fc.source,
         danger: fc.overallDanger,
         color: DANGER_COLORS[fc.overallDanger],
       },
@@ -299,6 +341,99 @@ map.on('load', () => {
     },
     layout: { 'line-cap': 'round', 'line-join': 'round' },
   });
+
+  // Direct-data USDA SNOTEL snowpack telemetry stations layer
+  map.addSource('snotel-stations', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+
+  map.addLayer({
+    id: 'snotel-circles',
+    type: 'circle',
+    source: 'snotel-stations',
+    minzoom: 6,
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 12, 6.5],
+      'circle-color': '#38bdf8',
+      'circle-stroke-color': '#0b0f17',
+      'circle-stroke-width': 2,
+      'circle-opacity': 0.92,
+    },
+  });
+
+  map.on('mouseenter', 'snotel-circles', () => {
+    map.getCanvas().style.cursor = 'pointer';
+  });
+  map.on('mouseleave', 'snotel-circles', () => {
+    map.getCanvas().style.cursor = '';
+  });
+
+  map.on('click', 'snotel-circles', async (e) => {
+    e.originalEvent.stopPropagation();
+    const feat = e.features?.[0];
+    if (!feat || feat.geometry.type !== 'Point') return;
+    const coords = feat.geometry.coordinates as [number, number];
+    const props = feat.properties as {
+      stationTriplet: string;
+      name: string;
+      state: string;
+      elevationM: number;
+    };
+
+    const popup = new maplibregl.Popup({ offset: 12 })
+      .setLngLat(coords)
+      .setHTML(
+        `<div style="font-size:12px">
+          <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+          <div style="font-weight:700;margin:2px 0">${props.name} (${props.state})</div>
+          <div style="color:#94a3b8;font-size:11px">Elev ${props.elevationM} m · Loading live reading…</div>
+        </div>`
+      )
+      .addTo(map);
+
+    const reading = await fetchSnotelReadingByTriplet(
+      props.stationTriplet,
+      props.name,
+      props.state,
+      Number(props.elevationM) || 0
+    );
+    if (!reading) {
+      popup.setHTML(
+        `<div style="font-size:12px"><strong>${props.name}</strong><div style="color:#94a3b8">No recent SNOTEL telemetry available.</div></div>`
+      );
+      return;
+    }
+    popup.setHTML(
+      `<div style="font-size:12px;min-width:190px">
+        <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+        <div style="font-weight:700;margin:2px 0">${reading.name} (${reading.state})</div>
+        <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">Elev ${reading.elevationM} m · ${reading.date}</div>
+        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center">
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${reading.snowDepthCm !== null ? `${reading.snowDepthCm} cm` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">Depth</div>
+          </div>
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${reading.sweMm !== null ? `${reading.sweMm} mm` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">SWE</div>
+          </div>
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${reading.tempC !== null ? `${reading.tempC}°C` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">Temp</div>
+          </div>
+        </div>
+      </div>`
+    );
+  });
+
+  // Load SNOTEL station pins in the background
+  fetchAllSnotelStationsGeoJson().then((fc) => {
+    snotelStationCount = fc.features.length;
+    const s = map.getSource('snotel-stations') as maplibregl.GeoJSONSource | undefined;
+    if (s) s.setData(fc);
+    renderSourcesUI();
+  });
 });
 
 // --- Sources Status UI ---
@@ -309,38 +444,114 @@ const sourcesPopover = document.getElementById('sources-popover')!;
 
 function renderSourcesUI() {
   const list = Object.values(aggregator.statuses);
-  const total = list.reduce((s, x) => s + x.count, 0);
+  const enabledCount = list.filter((s) => aggregator.isSourceEnabled(s.id)).length;
+  const visibleZones = list
+    .filter((s) => aggregator.isSourceEnabled(s.id))
+    .reduce((sum, x) => sum + x.count, 0);
+  const totalZones = list.reduce((sum, x) => sum + x.count, 0);
   const loadingAny = list.some((x) => x.status === 'loading');
   sourcesBadge.className = `status-dot${loadingAny ? ' loading' : ''}`;
   sourcesText.textContent = loadingAny
-    ? `Loading (${total} zones)…`
-    : `${total} Zones Live`;
+    ? `Loading (${totalZones})…`
+    : enabledCount < list.length
+      ? `Layers (${visibleZones}/${totalZones})`
+      : `Layers · ${totalZones} Zones`;
 
   sourcesPopover.innerHTML = `
-    <div style="font-weight:700;margin-bottom:6px">Aggregated Live Avalanche Sources</div>
-    ${list
-      .map(
-        (s) => `<div class="source-row">
-          <div>
-            <div style="font-weight:600">${s.label}</div>
-            <div style="font-size:10px;color:#94a3b8">${s.region}</div>
-          </div>
-          <div style="text-align:right">
-            <span class="tag">${
-              s.status === 'loading'
-                ? 'Loading…'
-                : s.status === 'error'
-                  ? 'Error'
-                  : `${s.count} zones`
-            }</span>
-          </div>
-        </div>`
-      )
-      .join('')}
-    <div style="font-size:10px;color:#94a3b8;margin-top:8px">
-      + USDA SNOTEL snowpack stations, Open-Meteo snow/wind &amp; AWS 3D Terrarium DEM
+    <div class="popover-head">
+      <strong>Direct Data Layers</strong>
+      <span style="font-size:10px;color:#94a3b8">Independent toggles</span>
+    </div>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="slopeOverlay" ${layerVis.slopeOverlay ? 'checked' : ''} />
+        <span><strong>Per-Slope Danger Gradient</strong><div style="font-size:10px;color:#94a3b8">Computed DEM × Aspect × Forecast drape</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="zoneFills" ${layerVis.zoneFills ? 'checked' : ''} />
+        <span><strong>Official Bulletin Zone Fills</strong><div style="font-size:10px;color:#94a3b8">Direct raw forecast polygons by danger level</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="zoneOutlines" ${layerVis.zoneOutlines ? 'checked' : ''} />
+        <span><strong>Official Zone Boundaries</strong><div style="font-size:10px;color:#94a3b8">Forecast center region outlines</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="snotelStations" ${layerVis.snotelStations ? 'checked' : ''} />
+        <span><strong>USDA SNOTEL Stations</strong><div style="font-size:10px;color:#94a3b8">Direct snowpack pins (${snotelStationCount || '…'} stations)</div></span>
+      </span>
+    </label>
+
+    <div class="popover-section">
+      <div class="popover-head">
+        <strong>Forecast Sources</strong>
+        <button id="enable-all-sources-btn" class="solo-btn" type="button">Show All</button>
+      </div>
+      ${list
+        .map((s) => {
+          const on = aggregator.isSourceEnabled(s.id);
+          const countLabel =
+            s.status === 'loading'
+              ? 'Loading…'
+              : s.status === 'error'
+                ? 'Error'
+                : `${s.count}`;
+          return `<div class="source-row">
+            <label class="layer-toggle-left" style="cursor:pointer;flex:1">
+              <input type="checkbox" data-source-toggle="${s.id}" ${on ? 'checked' : ''} />
+              <span class="source-dot" style="background:${SOURCE_ACCENT[s.id]}"></span>
+              <span style="min-width:0">
+                <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${s.label}</div>
+                <div style="font-size:10px;color:#94a3b8">${s.region} · ${countLabel} zones</div>
+              </span>
+            </label>
+            <button class="solo-btn" data-source-solo="${s.id}" type="button" title="Show only this source">Solo</button>
+          </div>`;
+        })
+        .join('')}
     </div>
   `;
+
+  sourcesPopover
+    .querySelectorAll<HTMLInputElement>('[data-layer]')
+    .forEach((cb) => {
+      cb.addEventListener('change', () => {
+        const k = cb.dataset.layer as keyof typeof layerVis;
+        layerVis[k] = cb.checked;
+        updateAvyTileSource();
+      });
+    });
+
+  sourcesPopover
+    .querySelectorAll<HTMLInputElement>('[data-source-toggle]')
+    .forEach((cb) => {
+      cb.addEventListener('change', () => {
+        aggregator.setSourceEnabled(cb.dataset.sourceToggle as SourceId, cb.checked);
+      });
+    });
+
+  sourcesPopover
+    .querySelectorAll<HTMLButtonElement>('[data-source-solo]')
+    .forEach((btn) => {
+      btn.addEventListener('click', () => {
+        aggregator.soloSource(btn.dataset.sourceSolo as SourceId);
+      });
+    });
+
+  sourcesPopover
+    .querySelector('#enable-all-sources-btn')
+    ?.addEventListener('click', () => {
+      aggregator.enableAllSources();
+    });
 }
 
 sourcesBtn.addEventListener('click', () => {

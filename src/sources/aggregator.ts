@@ -25,6 +25,13 @@ export class AvalancheAggregator {
   private detailPromises = new Map<string, Promise<NormalizedForecast>>();
   private observationCache = new Map<string, FieldObservation[]>();
   private listeners = new Set<AggregatorListener>();
+  private enabledSources = new Set<SourceId>([
+    'avalanche-org',
+    'avalanche-canada',
+    'slf-switzerland',
+    'eaws-euregio',
+    'varsom-norway',
+  ]);
 
   public statuses: Record<SourceId, SourceStatus> = {
     'avalanche-org': {
@@ -77,6 +84,37 @@ export class AvalancheAggregator {
     return Array.from(this.forecasts.values());
   }
 
+  public getVisibleForecasts(): NormalizedForecast[] {
+    const out: NormalizedForecast[] = [];
+    for (const fc of this.forecasts.values()) {
+      if (this.enabledSources.has(fc.source)) out.push(fc);
+    }
+    return out;
+  }
+
+  public isSourceEnabled(id: SourceId): boolean {
+    return this.enabledSources.has(id);
+  }
+
+  public setSourceEnabled(id: SourceId, enabled: boolean): void {
+    if (enabled) this.enabledSources.add(id);
+    else this.enabledSources.delete(id);
+    this.emit();
+  }
+
+  public soloSource(id: SourceId): void {
+    this.enabledSources.clear();
+    this.enabledSources.add(id);
+    this.emit();
+  }
+
+  public enableAllSources(): void {
+    for (const id of Object.keys(this.statuses) as SourceId[]) {
+      this.enabledSources.add(id);
+    }
+    this.emit();
+  }
+
   public getForecast(id: string): NormalizedForecast | undefined {
     return this.forecasts.get(id);
   }
@@ -120,6 +158,7 @@ export class AvalancheAggregator {
   public findForecastAtPoint(lng: number, lat: number): NormalizedForecast | null {
     let fallback: NormalizedForecast | null = null;
     for (const fc of this.forecasts.values()) {
+      if (!this.enabledSources.has(fc.source)) continue;
       if (pointInGeometry(lng, lat, fc.geometry, fc.bbox)) {
         if (!fc.offSeason && fc.overallDanger > 0) return fc;
         if (!fallback) fallback = fc;
@@ -133,6 +172,7 @@ export class AvalancheAggregator {
   ): NormalizedForecast[] {
     const out: NormalizedForecast[] = [];
     for (const fc of this.forecasts.values()) {
+      if (!this.enabledSources.has(fc.source)) continue;
       if (bboxesIntersect(fc.bbox, bbox)) out.push(fc);
     }
     return out;
