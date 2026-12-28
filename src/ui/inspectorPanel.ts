@@ -77,6 +77,35 @@ export function renderInspectorPanel(
             : 'Outside covered forecast zones.'
         }</div>`;
 
+  const warningHtml =
+    fc && (fc.warning || fc.announcement)
+      ? `<div class="section-block" style="border-color:rgba(239,68,68,0.55);background:rgba(239,68,68,0.1)">
+          <div class="section-title" style="color:#f87171">
+            <span>${fc.warning ? 'Active Avalanche Warning' : 'Center Advisory'}</span>
+            ${
+              fc.warning?.expiresAt
+                ? `<span class="tag hit">Until ${esc(fc.warning.expiresAt.slice(0, 10))}</span>`
+                : `<span class="tag hit">ACTIVE</span>`
+            }
+          </div>
+          ${
+            fc.warning?.reason
+              ? `<div style="font-size:12px;font-weight:700;color:#fecaca;margin-bottom:4px">${esc(
+                  fc.warning.reason
+                )}</div>`
+              : ''
+          }
+          <div class="prose" style="color:#fee2e2">${esc(
+            (
+              fc.warning?.bottomLine ||
+              fc.warning?.hazardDiscussion ||
+              fc.announcement ||
+              ''
+            ).slice(0, 420)
+          )}</div>
+        </div>`
+      : '';
+
   const bulletinHtml = fc
     ? `<div class="section-block">
         <div class="section-title">
@@ -121,6 +150,16 @@ export function renderInspectorPanel(
               )}</div>`
             : ''
         }
+        ${
+          fc.forecasterWeather?.discussion
+            ? `<div style="margin-top:8px;padding-top:8px;border-top:1px solid rgba(148,163,184,0.16)">
+                <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:0.06em;color:#38bdf8;margin-bottom:4px">Forecaster Mountain Weather</div>
+                <div class="prose" style="color:#cbd5e1">${esc(
+                  fc.forecasterWeather.discussion.slice(0, 360)
+                )}${fc.forecasterWeather.discussion.length > 360 ? '…' : ''}</div>
+              </div>`
+            : ''
+        }
       </div>`
     : '';
 
@@ -162,6 +201,60 @@ export function renderInspectorPanel(
     : loadingExtras
       ? `<div class="section-block"><div class="section-title">Live Snow &amp; Wind</div><div class="prose">Fetching Open-Meteo mountain weather…</div></div>`
       : '';
+
+  const snowobsHtml = insp.snowobs
+    ? `<div class="section-block">
+        <div class="section-title">
+          <span>Nearest Avy / Snowobs Station</span>
+          <span class="tag">${insp.snowobs.distanceKm ?? '—'} km away</span>
+        </div>
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">${esc(
+          insp.snowobs.name
+        )} (${esc(insp.snowobs.source.toUpperCase())} · ${
+        insp.snowobs.elevationM
+      } m)</div>
+        <div class="weather-grid">
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snowobs.windSpeedKmh !== null
+                ? `${insp.snowobs.windSpeedKmh}${
+                    insp.snowobs.windGustKmh !== null
+                      ? ` / ${insp.snowobs.windGustKmh}`
+                      : ''
+                  } km/h ${insp.snowobs.windDirectionCardinal || ''}`
+                : '—'
+            }</div>
+            <div class="stat-lbl">Wind / Gust</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snowobs.snowDepthCm !== null
+                ? `${insp.snowobs.snowDepthCm} cm`
+                : '—'
+            }${
+              insp.snowobs.snowDepth24hCm !== null
+                ? ` (+${insp.snowobs.snowDepth24hCm})`
+                : ''
+            }</div>
+            <div class="stat-lbl">Snow Depth (24h)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snowobs.airTempC !== null ? `${insp.snowobs.airTempC}°C` : '—'
+            }</div>
+            <div class="stat-lbl">Air Temp</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snowobs.relativeHumidity !== null
+                ? `${insp.snowobs.relativeHumidity}%`
+                : '—'
+            }</div>
+            <div class="stat-lbl">Humidity</div>
+          </div>
+        </div>
+      </div>`
+    : '';
 
   const snotelHtml = insp.snotel
     ? `<div class="section-block">
@@ -274,8 +367,10 @@ export function renderInspectorPanel(
       ${problemsHtml}
     </div>
 
+    ${warningHtml}
     ${bulletinHtml}
     ${weatherHtml}
+    ${snowobsHtml}
     ${snotelHtml}
     ${obsHtml}
   `;

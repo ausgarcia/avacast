@@ -121,6 +121,12 @@ export interface NormalizedForecast {
   travelAdvice: string;
   hazardDiscussion: string;
   weatherDiscussion: string;
+  announcement?: string;
+  warning?: AvalancheWarning | null;
+  forecasterWeather?: {
+    discussion: string;
+    publishedAt: string | null;
+  } | null;
   problems: AvalancheProblem[];
   detailedLoaded: boolean;
   centroid: [number, number]; // [lng, lat]
@@ -169,6 +175,39 @@ export interface ProblemMatchResult {
   reason: string;
 }
 
+export interface AvalancheWarning {
+  centerId: string;
+  centerName: string;
+  zoneId: string;
+  reason: string;
+  bottomLine: string;
+  hazardDiscussion: string;
+  affectedArea: string;
+  publishedAt: string | null;
+  expiresAt: string | null;
+}
+
+export interface SnowobsStation {
+  id: string;
+  stid: string;
+  name: string;
+  centerId: string;
+  source: string;
+  lat: number;
+  lng: number;
+  elevationM: number;
+  distanceKm?: number;
+  airTempC: number | null;
+  snowDepthCm: number | null;
+  snowDepth24hCm: number | null;
+  windSpeedKmh: number | null;
+  windGustKmh: number | null;
+  windDirectionDeg: number | null;
+  windDirectionCardinal: Aspect | null;
+  relativeHumidity: number | null;
+  dateTime: string | null;
+}
+
 export interface SnotelReading {
   stationTriplet: string;
   name: string;
@@ -198,6 +237,7 @@ export interface SlopeInspection {
   factors: SlopeFactorContribution[];
   weather: SlopeWeather | null;
   snotel: SnotelReading | null;
+  snowobs: SnowobsStation | null;
   observations: FieldObservation[];
 }
 

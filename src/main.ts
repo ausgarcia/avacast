@@ -14,6 +14,11 @@ import {
   fetchSnotelReadingByTriplet,
 } from './sources/snotel';
 import {
+  fetchAllSnowobsGeoJson,
+  findNearestSnowobs,
+  findNearestSnowobsAsync,
+} from './sources/snowobs';
+import {
   evaluateSlopeWithAttribution,
   scoreToLevel,
 } from './terrain/dangerModel';
@@ -65,8 +70,10 @@ const layerVis = {
   zoneFills: false,
   zoneOutlines: true,
   snotelStations: true,
+  snowobsStations: true,
 };
 let snotelStationCount = 0;
+let snowobsStationCount = 0;
 
 const SOURCE_ACCENT: Record<SourceId, string> = {
   'avalanche-org': '#38bdf8',
@@ -211,6 +218,13 @@ function updateAvyTileSource() {
       'snotel-circles',
       'visibility',
       layerVis.snotelStations ? 'visible' : 'none'
+    );
+  }
+  if (map.getLayer('snowobs-circles')) {
+    map.setLayoutProperty(
+      'snowobs-circles',
+      'visibility',
+      layerVis.snowobsStations ? 'visible' : 'none'
     );
   }
 }
@@ -434,6 +448,92 @@ map.on('load', () => {
     if (s) s.setData(fc);
     renderSourcesUI();
   });
+
+  // Direct-data Avy / Snowobs mountain weather stations layer
+  map.addSource('snowobs-stations', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+
+  map.addLayer({
+    id: 'snowobs-circles',
+    type: 'circle',
+    source: 'snowobs-stations',
+    minzoom: 6,
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 6, 3.5, 12, 6.5],
+      'circle-color': '#10b981',
+      'circle-stroke-color': '#0b0f17',
+      'circle-stroke-width': 2,
+      'circle-opacity': 0.92,
+    },
+  });
+
+  map.on('mouseenter', 'snowobs-circles', () => {
+    map.getCanvas().style.cursor = 'pointer';
+  });
+  map.on('mouseleave', 'snowobs-circles', () => {
+    map.getCanvas().style.cursor = '';
+  });
+
+  map.on('click', 'snowobs-circles', (e) => {
+    e.originalEvent.stopPropagation();
+    const feat = e.features?.[0];
+    if (!feat || feat.geometry.type !== 'Point') return;
+    const coords = feat.geometry.coordinates as [number, number];
+    const p = feat.properties as Record<string, unknown>;
+    const val = (k: string): number | null => {
+      const n = Number(p[k]);
+      return p[k] !== null && p[k] !== undefined && p[k] !== '' && Number.isFinite(n)
+        ? n
+        : null;
+    };
+    const wind = val('windSpeedKmh');
+    const gust = val('windGustKmh');
+    const dir = typeof p.windDirectionCardinal === 'string' && p.windDirectionCardinal !== 'null' ? p.windDirectionCardinal : '';
+    const depth = val('snowDepthCm');
+    const depth24 = val('snowDepth24hCm');
+    const temp = val('airTempC');
+    const rh = val('relativeHumidity');
+    const dt = typeof p.dateTime === 'string' && p.dateTime !== 'null' ? p.dateTime.slice(0, 16).replace('T', ' ') + 'Z' : '';
+
+    new maplibregl.Popup({ offset: 12 })
+      .setLngLat(coords)
+      .setHTML(
+        `<div style="font-size:12px;min-width:210px">
+          <div style="font-size:10px;color:#10b981;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Avy / Snowobs Telemetry (${String(p.source || '').toUpperCase()})</div>
+          <div style="font-weight:700;margin:2px 0">${String(p.name || 'Station')}</div>
+          <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">${String(p.centerId || '')} · Elev ${val('elevationM') ?? '—'} m${dt ? ` · ${dt}` : ''}</div>
+          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center">
+            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+              <div style="font-weight:700">${wind !== null ? `${wind}${gust !== null ? `/${gust}` : ''} km/h ${dir}` : '—'}</div>
+              <div style="font-size:9px;color:#94a3b8">Wind / Gust</div>
+            </div>
+            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+              <div style="font-weight:700">${depth !== null ? `${depth} cm` : '—'}${depth24 !== null ? ` (+${depth24})` : ''}</div>
+              <div style="font-size:9px;color:#94a3b8">Snow Depth</div>
+            </div>
+            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+              <div style="font-weight:700">${temp !== null ? `${temp}°C` : '—'}</div>
+              <div style="font-size:9px;color:#94a3b8">Air Temp</div>
+            </div>
+            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+              <div style="font-weight:700">${rh !== null ? `${rh}%` : '—'}</div>
+              <div style="font-size:9px;color:#94a3b8">Humidity</div>
+            </div>
+          </div>
+        </div>`
+      )
+      .addTo(map);
+  });
+
+  // Load Avy / Snowobs mountain weather stations across 15 US centers in background
+  fetchAllSnowobsGeoJson().then(({ geojson, stations }) => {
+    snowobsStationCount = stations.length;
+    const s = map.getSource('snowobs-stations') as maplibregl.GeoJSONSource | undefined;
+    if (s) s.setData(geojson);
+    renderSourcesUI();
+  });
 });
 
 // --- Sources Status UI ---
@@ -487,7 +587,16 @@ function renderSourcesUI() {
     <label class="layer-toggle">
       <span class="layer-toggle-left">
         <input type="checkbox" data-layer="snotelStations" ${layerVis.snotelStations ? 'checked' : ''} />
+        <span class="source-dot" style="background:#38bdf8"></span>
         <span><strong>USDA SNOTEL Stations</strong><div style="font-size:10px;color:#94a3b8">Direct snowpack pins (${snotelStationCount || '…'} stations)</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="snowobsStations" ${layerVis.snowobsStations ? 'checked' : ''} />
+        <span class="source-dot" style="background:#10b981"></span>
+        <span><strong>Avy / Snowobs Stations</strong><div style="font-size:10px;color:#94a3b8">NWAC &amp; NAC wind/snow pins (${snowobsStationCount || '…'} stations)</div></span>
       </span>
     </label>
 
@@ -815,6 +924,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     forecast: fc,
     weather: null,
     snotel: null,
+    snowobs: findNearestSnowobs(lat, lng),
     observations: [],
   };
 
@@ -844,11 +954,12 @@ async function inspectSlopeAt(lng: number, lat: number) {
     openRouteFromHere
   );
 
-  // Fetch live Open-Meteo snow/wind, nearest USDA SNOTEL station, and NAC observations in parallel
+  // Fetch live Open-Meteo snow/wind, nearest USDA SNOTEL & Snowobs stations, and NAC observations in parallel
   const stateHint = fc?.regionLabel?.split(',')[0]?.trim();
-  const [weather, snotel, observations] = await Promise.all([
+  const [weather, snotel, snowobs, observations] = await Promise.all([
     fetchSlopeWeather(lat, lng, terrain.aspectDeg),
     fetchNearestSnotel(lat, lng, stateHint),
+    findNearestSnowobsAsync(lat, lng),
     fc ? aggregator.getObservations(fc) : Promise.resolve([]),
   ]);
 
@@ -867,6 +978,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
       ...enrichedEval,
       weather,
       snotel,
+      snowobs,
       observations,
     },
     false,
@@ -876,6 +988,15 @@ async function inspectSlopeAt(lng: number, lat: number) {
 }
 
 map.on('click', (e) => {
+  const stationLayers = ['snotel-circles', 'snowobs-circles'].filter((id) =>
+    Boolean(map.getLayer(id))
+  );
+  if (
+    stationLayers.length > 0 &&
+    map.queryRenderedFeatures(e.point, { layers: stationLayers }).length > 0
+  ) {
+    return;
+  }
   const { lng, lat } = e.lngLat;
   if (routeState.active) {
     if (!routeState.start || (routeState.start && routeState.end)) {

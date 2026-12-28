@@ -3,6 +3,7 @@ import {
   createEmptyRose,
   type Aspect,
   type AvalancheProblem,
+  type AvalancheWarning,
   type DangerLevel,
   type ElevationBand,
   type FieldObservation,
@@ -122,6 +123,7 @@ interface NacForecastDetail {
   bottom_line?: string;
   hazard_discussion?: string;
   weather_discussion?: string;
+  announcement?: string | null;
   danger?: Array<{
     lower?: number;
     middle?: number;
@@ -129,6 +131,59 @@ interface NacForecastDetail {
     valid_day?: string;
   }>;
   forecast_avalanche_problems?: NacForecastProblem[];
+}
+
+interface NacWarningRaw {
+  avalanche_center?: { name?: string } | null;
+  published_time?: string | null;
+  expires_time?: string | null;
+  data?: {
+    reason?: string;
+    bottom_line?: string;
+    hazard_discussion?: string;
+    affected_area?: string;
+  } | null;
+  reason?: string;
+  bottom_line?: string;
+  hazard_discussion?: string;
+  affected_area?: string;
+}
+
+interface NacWeatherRaw {
+  avalanche_center?: { name?: string } | null;
+  published_time?: string | null;
+  weather_discussion?: string | null;
+  bottom_line?: string | null;
+}
+
+export function parseNacWarning(
+  raw: NacWarningRaw | null | undefined,
+  centerId: string,
+  zoneId: string
+): AvalancheWarning | null {
+  if (!raw || !raw.published_time) return null;
+  if (raw.expires_time) {
+    const exp = Date.parse(raw.expires_time);
+    if (Number.isFinite(exp) && exp < Date.now()) return null;
+  }
+  const reason = stripHtml(raw.data?.reason || raw.reason);
+  const bottomLine = stripHtml(raw.data?.bottom_line || raw.bottom_line);
+  const hazardDiscussion = stripHtml(
+    raw.data?.hazard_discussion || raw.hazard_discussion
+  );
+  const affectedArea = stripHtml(raw.data?.affected_area || raw.affected_area);
+  if (!reason && !bottomLine && !hazardDiscussion) return null;
+  return {
+    centerId,
+    centerName: raw.avalanche_center?.name || centerId,
+    zoneId,
+    reason,
+    bottomLine,
+    hazardDiscussion,
+    affectedArea,
+    publishedAt: raw.published_time || null,
+    expiresAt: raw.expires_time || null,
+  };
 }
 
 export function parseNacLocationRose(locations: string[] | undefined) {
@@ -149,14 +204,48 @@ export function parseNacLocationRose(locations: string[] | undefined) {
 export async function fetchAvalancheOrgDetail(
   base: NormalizedForecast
 ): Promise<NormalizedForecast> {
-  const url = `${PRODUCT_URL}?type=forecast&center_id=${encodeURIComponent(
+  const qs = `center_id=${encodeURIComponent(
     base.centerId
   )}&zone_id=${encodeURIComponent(base.zoneId)}`;
-  const res = await fetch(url);
-  if (!res.ok) {
+
+  const [fcRes, warnRes, wxRes] = await Promise.allSettled([
+    fetch(`${PRODUCT_URL}?type=forecast&${qs}`),
+    fetch(`${PRODUCT_URL}?type=warning&${qs}`),
+    fetch(`${PRODUCT_URL}?type=weather&${qs}`),
+  ]);
+
+  if (fcRes.status !== 'fulfilled' || !fcRes.value.ok) {
     return { ...base, detailedLoaded: true };
   }
-  const data = (await res.json()) as NacForecastDetail;
+  const data = (await fcRes.value.json()) as NacForecastDetail;
+
+  let warning: AvalancheWarning | null = null;
+  if (warnRes.status === 'fulfilled' && warnRes.value.ok) {
+    try {
+      const warnJson = (await warnRes.value.json()) as NacWarningRaw;
+      warning = parseNacWarning(warnJson, base.centerId, base.zoneId);
+    } catch {
+      warning = null;
+    }
+  }
+
+  let forecasterWeather: { discussion: string; publishedAt: string | null } | null =
+    null;
+  if (wxRes.status === 'fulfilled' && wxRes.value.ok) {
+    try {
+      const wxJson = (await wxRes.value.json()) as NacWeatherRaw;
+      const wxText = stripHtml(wxJson.weather_discussion || wxJson.bottom_line);
+      if (wxText) {
+        forecasterWeather = {
+          discussion: wxText,
+          publishedAt: wxJson.published_time || null,
+        };
+      }
+    } catch {
+      forecasterWeather = null;
+    }
+  }
+
   const currentDanger =
     data.danger?.find((d) => d.valid_day === 'current') || data.danger?.[0];
 
@@ -195,6 +284,14 @@ export async function fetchAvalancheOrgDetail(
     }
   );
 
+  const weatherDisc = stripHtml(data.weather_discussion);
+  if (!forecasterWeather && weatherDisc) {
+    forecasterWeather = {
+      discussion: weatherDisc,
+      publishedAt: data.published_time || null,
+    };
+  }
+
   return {
     ...base,
     publishedAt: data.published_time || base.publishedAt,
@@ -203,7 +300,10 @@ export async function fetchAvalancheOrgDetail(
     elevationDanger,
     bottomLine: stripHtml(data.bottom_line) || base.bottomLine,
     hazardDiscussion: stripHtml(data.hazard_discussion),
-    weatherDiscussion: stripHtml(data.weather_discussion),
+    weatherDiscussion: weatherDisc,
+    announcement: stripHtml(data.announcement || undefined) || undefined,
+    warning,
+    forecasterWeather,
     problems,
     detailedLoaded: true,
   };

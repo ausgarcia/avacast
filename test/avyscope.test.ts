@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { solveSafeUphillGrid } from '../src/routing/uphillRouter';
 import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
-import { parseNacLocationRose } from '../src/sources/avalancheOrg';
+import { parseNacLocationRose, parseNacWarning } from '../src/sources/avalancheOrg';
 import { parseCaamlBulletins } from '../src/sources/eawsEuregio';
+import { parseSnowobsFeatureCollection } from '../src/sources/snowobs';
 import { parseVarsomExpositions } from '../src/sources/varsomNorway';
 import {
   evaluateSlopeDangerFast,
@@ -205,6 +206,85 @@ describe('Multi-source rose parsers', () => {
     expect(parsed[0].elevationDanger.upper).toBe(3);
     expect(parsed[0].problems[0].rose.upper.N).toBe(true);
     expect(parsed[0].problems[0].rose.upper.S).toBe(false);
+  });
+
+  it('parses Snowobs telemetry GeoJSON, converts units, and skips SNOTEL duplicates', () => {
+    const stations = parseSnowobsFeatureCollection(
+      {
+        features: [
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [-121.44, 48.22] },
+            properties: {
+              id: 's1',
+              stid: '57',
+              name: 'White Chuck Mountain',
+              elevation: 5030,
+              source: 'nwac',
+              data: {
+                air_temp: 32,
+                snow_depth: 100,
+                wind_speed: 10,
+                wind_gust: 20,
+                wind_direction: 90,
+                relative_humidity: 65,
+                date_time: '2026-12-28T20:00:00Z',
+              },
+            },
+          },
+          {
+            type: 'Feature',
+            geometry: { type: 'Point', coordinates: [-121.5, 48.2] },
+            properties: {
+              id: 's2',
+              stid: '900',
+              name: 'Duplicate SNOTEL',
+              elevation: 4000,
+              source: 'snotel',
+              data: {},
+            },
+          },
+        ],
+      },
+      'NWAC'
+    );
+    expect(stations.length).toBe(1);
+    expect(stations[0].name).toBe('White Chuck Mountain');
+    expect(stations[0].airTempC).toBe(0);
+    expect(stations[0].snowDepthCm).toBe(254);
+    expect(stations[0].windSpeedKmh).toBe(16);
+    expect(stations[0].windDirectionCardinal).toBe('E');
+  });
+
+  it('parses active NAC avalanche warnings and ignores expired ones', () => {
+    const active = parseNacWarning(
+      {
+        avalanche_center: { name: 'NWAC' },
+        published_time: '2026-12-28T14:00:00Z',
+        expires_time: '2099-01-01T00:00:00Z',
+        data: {
+          reason: 'Heavy snow and gale-force winds',
+          bottom_line: '<p>High avalanche danger — travel in avalanche terrain not recommended.</p>',
+        },
+      },
+      'NWAC',
+      '1645'
+    );
+    expect(active).not.toBeNull();
+    expect(active!.reason).toContain('Heavy snow');
+    expect(active!.bottomLine).toContain('High avalanche danger');
+
+    const expired = parseNacWarning(
+      {
+        avalanche_center: { name: 'NWAC' },
+        published_time: '2020-01-01T00:00:00Z',
+        expires_time: '2020-01-02T00:00:00Z',
+        data: { reason: 'Old warning' },
+      },
+      'NWAC',
+      '1645'
+    );
+    expect(expired).toBeNull();
   });
 });
 
