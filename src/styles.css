@@ -537,7 +537,7 @@ body,
   bottom: max(14px, env(safe-area-inset-bottom));
   width: 390px;
   max-width: calc(100vw - 24px);
-  z-index: 25;
+  z-index: 55;
   overflow-y: auto;
   padding: 14px;
   display: flex;
@@ -748,6 +748,187 @@ body,
   background: rgba(2, 6, 23, 0.48);
   margin-bottom: 6px;
   font-size: 11px;
+}
+
+/* AR Camera View Mode */
+.ar-launch-btn {
+  background: linear-gradient(135deg, rgba(16, 185, 129, 0.25), rgba(56, 189, 248, 0.25));
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #a7f3d0;
+  font-weight: 700;
+}
+
+.ar-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: #020617;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.ar-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  background: linear-gradient(180deg, #0b192c 0%, #16243b 48%, #0f172a 100%);
+}
+
+.ar-video-fallback {
+  background: linear-gradient(180deg, #0c1f3a 0%, #1e3a5f 42%, #111827 56%, #020617 100%);
+}
+
+.ar-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  cursor: crosshair;
+}
+
+.ar-top-hud {
+  position: absolute;
+  top: max(12px, env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.ar-pill {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 23, 0.84);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 700;
+  color: #f8fafc;
+  backdrop-filter: blur(10px);
+}
+
+.ar-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #10b981;
+  box-shadow: 0 0 8px #10b981;
+}
+
+.ar-top-actions {
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.ar-btn {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: rgba(11, 15, 23, 0.84);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  backdrop-filter: blur(10px);
+}
+
+.ar-btn.ar-exit {
+  border-color: rgba(239, 68, 68, 0.55);
+  color: #fecaca;
+}
+
+.ar-status-banner {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 44px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 5px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 23, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+  font-size: 11px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.ar-crosshair {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.ar-crosshair-ring {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 2px solid rgba(248, 250, 252, 0.85);
+  box-shadow: 0 0 0 1px rgba(2, 6, 23, 0.85), inset 0 0 0 1px rgba(2, 6, 23, 0.65);
+}
+
+.ar-target-pill {
+  position: absolute;
+  top: calc(50% + 24px);
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: rgba(11, 15, 23, 0.86);
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: #f8fafc;
+  white-space: nowrap;
+  max-width: calc(100vw - 24px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+
+.ar-bottom-hud {
+  position: absolute;
+  left: 12px;
+  right: 12px;
+  bottom: max(12px, env(safe-area-inset-bottom));
+  max-width: 520px;
+  margin: 0 auto;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ar-slider-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.ar-slider-lbl {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.ar-bottom-actions {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
 }
 
 /* Mobile responsiveness */

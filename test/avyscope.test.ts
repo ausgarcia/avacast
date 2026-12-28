@@ -1,4 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import {
+  lookupArHit,
+  offsetMetersToLngLat,
+  projectWorldPointToScreen,
+  type ArHitBuffer,
+  type ArTerrainGrid,
+} from '../src/ar/arEngine';
 import { solveSafeUphillGrid } from '../src/routing/uphillRouter';
 import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
 import { parseNacLocationRose, parseNacWarning } from '../src/sources/avalancheOrg';
@@ -311,5 +318,80 @@ describe('A* safe uphill router', () => {
     expect(path).not.toBeNull();
     const hitsDanger = path!.some(([x, y]) => danger[y * w + x] > 3.0);
     expect(hitsDanger).toBe(false);
+  });
+});
+
+describe('AR camera projection & tap hit-testing', () => {
+  it('projects a peak directly ahead and above the horizon to upper-center screen', () => {
+    const originLat = 39.8;
+    const originLng = -105.78;
+    const peak = offsetMetersToLngLat(originLat, originLng, 0, 1000); // 1 km due North
+    const pr = projectWorldPointToScreen(
+      originLat,
+      originLng,
+      3000,
+      peak.lat,
+      peak.lng,
+      3300, // 300 m higher
+      { headingDeg: 0, pitchDeg: 0, vFovDeg: 60 },
+      1000,
+      800
+    );
+    expect(pr.visible).toBe(true);
+    expect(pr.x).toBeCloseTo(500, 0);
+    expect(pr.y).toBeLessThan(400);
+
+    // Behind viewer should not be visible
+    const behind = projectWorldPointToScreen(
+      originLat,
+      originLng,
+      3000,
+      peak.lat,
+      peak.lng,
+      3300,
+      { headingDeg: 180, pitchDeg: 0, vFovDeg: 60 },
+      1000,
+      800
+    );
+    expect(behind.visible).toBe(false);
+  });
+
+  it('resolves AR screen taps back to exact 3D mountain coordinates & danger score', () => {
+    const size = 10;
+    const cellIdx = 3 * size + 5;
+    const elev = new Float32Array(size * size).fill(3200);
+    const slope = new Float32Array(size * size).fill(36);
+    const aspect = new Float32Array(size * size).fill(15);
+    const danger = new Float32Array(size * size).fill(3.8);
+    const grid: ArTerrainGrid = {
+      originLat: 39.8,
+      originLng: -105.78,
+      eyeElevM: 3000,
+      radiusM: 500,
+      cellM: 100,
+      size,
+      elev,
+      slope,
+      aspect,
+      danger,
+      rgba: new Uint8ClampedArray(size * size * 4),
+    };
+    const hitBuffer: ArHitBuffer = {
+      cols: 10,
+      rows: 10,
+      dist: new Float32Array(100),
+      cellIdx: new Int32Array(100).fill(-1),
+    };
+    hitBuffer.dist[5 * 10 + 5] = 420;
+    hitBuffer.cellIdx[5 * 10 + 5] = cellIdx;
+
+    const hit = lookupArHit(grid, hitBuffer, 0.52, 0.52);
+    expect(hit).not.toBeNull();
+    expect(hit!.elevationM).toBe(3200);
+    expect(hit!.dangerScore).toBeCloseTo(3.8, 1);
+    expect(hit!.distanceM).toBe(420);
+
+    // Sky tap returns null
+    expect(lookupArHit(grid, hitBuffer, 0.1, 0.1)).toBeNull();
   });
 });

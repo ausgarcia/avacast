@@ -18,6 +18,7 @@ import {
   findNearestSnowobs,
   findNearestSnowobsAsync,
 } from './sources/snowobs';
+import { ArController } from './ar/arController';
 import {
   evaluateSlopeWithAttribution,
   scoreToLevel,
@@ -31,6 +32,7 @@ import {
   type NormalizedForecast,
   type OverlayMode,
   type SlopeInspection,
+  type SnowobsStation,
   type SourceId,
 } from './types';
 import { renderInspectorPanel } from './ui/inspectorPanel';
@@ -74,6 +76,7 @@ const layerVis = {
 };
 let snotelStationCount = 0;
 let snowobsStationCount = 0;
+let snowobsStationsList: SnowobsStation[] = [];
 
 const SOURCE_ACCENT: Record<SourceId, string> = {
   'avalanche-org': '#38bdf8',
@@ -530,6 +533,7 @@ map.on('load', () => {
   // Load Avy / Snowobs mountain weather stations across 15 US centers in background
   fetchAllSnowobsGeoJson().then(({ geojson, stations }) => {
     snowobsStationCount = stations.length;
+    snowobsStationsList = stations;
     const s = map.getSource('snowobs-stations') as maplibregl.GeoJSONSource | undefined;
     if (s) s.setData(geojson);
     renderSourcesUI();
@@ -765,6 +769,8 @@ const modeSwitcher = document.getElementById('mode-switcher')!;
 const opacitySlider = document.getElementById('opacity-slider') as HTMLInputElement;
 const terrainBtn = document.getElementById('terrain-3d-btn')!;
 const routeModeBtn = document.getElementById('route-mode-btn')!;
+const arModeBtn = document.getElementById('ar-mode-btn')!;
+const arOverlayEl = document.getElementById('ar-overlay')!;
 const routePanelEl = document.getElementById('route-panel')!;
 const inspectorEl = document.getElementById('inspector-drawer')!;
 const tapHintEl = document.getElementById('tap-hint')!;
@@ -840,6 +846,39 @@ routeModeBtn.addEventListener('click', () => {
   routeState.active = !routeState.active;
   tapHintEl.classList.add('hidden');
   refreshRouteUI();
+});
+
+const arController = new ArController({
+  container: arOverlayEl,
+  getMapCenter: () => {
+    const c = map.getCenter();
+    return { lng: c.lng, lat: c.lat, bearing: map.getBearing() };
+  },
+  getForecastAt: async (lng, lat) => {
+    let fc = aggregator.findForecastAtPoint(lng, lat);
+    if (fc && !fc.detailedLoaded) {
+      fc = await aggregator.ensureDetail(fc);
+    }
+    return fc;
+  },
+  getPlannedRoute: () => routeState.route,
+  getSnowobsStations: () => snowobsStationsList,
+  onInspectSlope: (lng, lat) => {
+    void inspectSlopeAt(lng, lat);
+  },
+  onExit: () => {
+    arModeBtn.classList.remove('active');
+  },
+});
+
+arModeBtn.addEventListener('click', () => {
+  tapHintEl.classList.add('hidden');
+  if (arController.isActive()) {
+    arController.stop();
+  } else {
+    arModeBtn.classList.add('active');
+    void arController.start();
+  }
 });
 
 async function computeRoute() {
