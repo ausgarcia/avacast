@@ -526,9 +526,15 @@ function drawArStations(
   ctx.save();
   ctx.font = '600 10px Inter, system-ui, sans-serif';
   let drawn = 0;
+  const placed: Array<{ x1: number; y1: number; x2: number; y2: number }> = [];
+
+  const overlaps = (x1: number, y1: number, x2: number, y2: number) =>
+    placed.some(
+      (b) => !(x2 + 6 < b.x1 || x1 - 6 > b.x2 || y2 + 4 < b.y1 || y1 - 4 > b.y2)
+    );
 
   for (const st of stations) {
-    if (drawn >= 6) break;
+    if (drawn >= 5) break;
     const pr = projectWorldPointToScreen(
       grid.originLat,
       grid.originLng,
@@ -546,19 +552,29 @@ function drawArStations(
     const distStr = `${(pr.distM / 1000).toFixed(1)} km`;
     const title = `${st.name} · ${distStr}`;
     const tw = Math.max(ctx.measureText(title).width, ctx.measureText(st.subtitle).width) + 14;
-    const bx = pr.x - tw / 2;
-    const by = pr.y - 36;
+    const boxH = 28;
+    const bx = Math.max(10, Math.min(width - tw - 10, pr.x - tw / 2));
+
+    // Try base height, then one stacked tier up; skip if still colliding with a closer station
+    let by = pr.y - 36;
+    if (overlaps(bx, by, bx + tw, by + boxH)) {
+      by = pr.y - 72;
+      if (overlaps(bx, by, bx + tw, by + boxH) || by < 64) {
+        continue;
+      }
+    }
+    placed.push({ x1: bx, y1: by, x2: bx + tw, y2: by + boxH });
 
     ctx.beginPath();
     ctx.moveTo(pr.x, pr.y);
-    ctx.lineTo(pr.x, by + 28);
+    ctx.lineTo(pr.x, by + boxH);
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    ctx.fillStyle = 'rgba(11, 15, 23, 0.84)';
+    ctx.fillStyle = 'rgba(11, 15, 23, 0.86)';
     ctx.beginPath();
-    ctx.roundRect(bx, by, tw, 28, 7);
+    ctx.roundRect(bx, by, tw, boxH, 7);
     ctx.fill();
     ctx.strokeStyle = accent;
     ctx.lineWidth = 1.2;

@@ -80,8 +80,8 @@ export class ArController {
   constructor(deps: ArControllerDeps) {
     this.deps = deps;
     this.offscreen = document.createElement('canvas');
-    this.offscreen.width = 220;
-    this.offscreen.height = 130;
+    this.offscreen.width = 260;
+    this.offscreen.height = 150;
     this.buildDom();
   }
 
