@@ -1,0 +1,253 @@
+import {
+  DANGER_COLORS,
+  DANGER_LABELS,
+  ELEVATION_BAND_LABELS,
+  type SlopeInspection,
+} from '../types';
+import { renderAspectRoseSvg } from './roseSvg';
+
+function esc(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+export function renderInspectorPanel(
+  container: HTMLElement,
+  insp: SlopeInspection,
+  loadingExtras: boolean,
+  onClose: () => void,
+  onStartRouteFromHere: (lng: number, lat: number) => void
+): void {
+  const color = DANGER_COLORS[insp.dangerLevel];
+  const label = DANGER_LABELS[insp.dangerLevel];
+  const elevFt = Math.round(insp.elevationM * 3.28084);
+  const fc = insp.forecast;
+
+  const factorsHtml = insp.factors
+    .map(
+      (f) => `<div class="factor-item sev-${f.severity}">
+        <div class="factor-head">
+          <span>${esc(f.label)}</span>
+        </div>
+        <div class="factor-detail">${esc(f.detail)}</div>
+      </div>`
+    )
+    .join('');
+
+  const problemsHtml =
+    insp.problemMatches.length > 0
+      ? insp.problemMatches
+          .map((m) => {
+            const p = m.problem;
+            const roseSvg = renderAspectRoseSvg(
+              p.rose,
+              insp.aspectDeg,
+              insp.elevationBand
+            );
+            const cls = m.matched ? 'matched' : 'unmatched';
+            const badge = m.matched
+              ? `<span class="tag hit">HITS THIS SLOPE (${Math.round(
+                  m.combinedWeight * 100
+                )}%)</span>`
+              : `<span class="tag">Not on this slope</span>`;
+            const desc =
+              p.discussion.length > 260
+                ? p.discussion.slice(0, 260) + '…'
+                : p.discussion;
+            return `<div class="problem-card ${cls}">
+              <div style="flex-shrink:0">${roseSvg}</div>
+              <div class="problem-body">
+                <div class="problem-name">${esc(p.name)} ${badge}</div>
+                <div class="problem-meta">${esc(p.likelihood)} · Size D${p.sizeMin}–D${
+              p.sizeMax
+            }</div>
+                <div class="problem-desc">${esc(
+                  m.matched && desc ? desc : m.reason
+                )}</div>
+              </div>
+            </div>`;
+          })
+          .join('')
+      : `<div class="prose">${
+          fc
+            ? 'No aspect-specific avalanche problems published for this bulletin.'
+            : 'Outside covered forecast zones.'
+        }</div>`;
+
+  const bulletinHtml = fc
+    ? `<div class="section-block">
+        <div class="section-title">
+          <span>Official Forecast · ${esc(fc.sourceLabel)}</span>
+          <a class="ext-link" href="${esc(
+            fc.url
+          )}" target="_blank" rel="noopener noreferrer">Full Bulletin ↗</a>
+        </div>
+        <div style="font-size:13px;font-weight:700;margin-bottom:3px">${esc(
+          fc.zoneName
+        )}</div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:8px">${esc(
+          fc.centerName
+        )} (${esc(fc.regionLabel)})</div>
+        <div class="elev-table">
+          ${(['upper', 'middle', 'lower'] as const)
+            .map((b) => {
+              const lvl = fc.elevationDanger[b];
+              const isCur = b === insp.elevationBand;
+              return `<div class="elev-cell ${isCur ? 'active-band' : ''}">
+                <div style="font-size:10px;color:#94a3b8">${
+                  ELEVATION_BAND_LABELS[b]
+                }</div>
+                <div style="font-size:12px;font-weight:700;color:${
+                  DANGER_COLORS[lvl]
+                }">${lvl} · ${DANGER_LABELS[lvl]}</div>
+              </div>`;
+            })
+            .join('')}
+        </div>
+        ${
+          fc.bottomLine
+            ? `<div class="prose" style="margin-bottom:6px">${esc(
+                fc.bottomLine.slice(0, 420)
+              )}${fc.bottomLine.length > 420 ? '…' : ''}</div>`
+            : ''
+        }
+        ${
+          fc.travelAdvice && fc.travelAdvice !== fc.bottomLine
+            ? `<div class="prose" style="color:#94a3b8">${esc(
+                fc.travelAdvice.slice(0, 280)
+              )}</div>`
+            : ''
+        }
+      </div>`
+    : '';
+
+  const weatherHtml = insp.weather
+    ? `<div class="section-block">
+        <div class="section-title">
+          <span>Live Snow &amp; Wind (Open-Meteo)</span>
+          ${
+            insp.weather.isWindLoaded
+              ? `<span class="tag hit">WIND-LOADED</span>`
+              : `<span class="tag">Leeward: ${insp.weather.leewardAspect}</span>`
+          }
+        </div>
+        <div class="weather-grid">
+          <div class="stat-box">
+            <div class="stat-val">${insp.weather.snowfall24hCm} cm / ${
+        insp.weather.snowfall72hCm
+      } cm</div>
+            <div class="stat-lbl">Snowfall (24h / 72h)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${insp.weather.snowDepthCm} cm</div>
+            <div class="stat-lbl">Snow Depth</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${insp.weather.windSpeedKmh} km/h ${
+        insp.weather.windFromCardinal
+      }</div>
+            <div class="stat-lbl">Wind (loads ${insp.weather.leewardAspect})</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${insp.weather.freezingLevelM} m · ${
+        insp.weather.tempC
+      }°C</div>
+            <div class="stat-lbl">Freezing Level / Temp</div>
+          </div>
+        </div>
+      </div>`
+    : loadingExtras
+      ? `<div class="section-block"><div class="section-title">Live Snow &amp; Wind</div><div class="prose">Fetching Open-Meteo mountain weather…</div></div>`
+      : '';
+
+  const obsHtml =
+    insp.observations.length > 0
+      ? `<div class="section-block">
+          <div class="section-title"><span>Recent Center Observations (${
+            insp.observations.length
+          })</span></div>
+          ${insp.observations
+            .slice(0, 3)
+            .map(
+              (o) => `<div class="obs-item">
+                <div style="display:flex;justify-content:space-between;margin-bottom:2px">
+                  <strong>${esc(o.author)}</strong>
+                  <span style="color:#94a3b8">${esc(
+                    o.date ? o.date.slice(0, 10) : ''
+                  )}</span>
+                </div>
+                <div style="color:#cbd5e1">${esc(o.summary.slice(0, 160))}${
+                o.summary.length > 160 ? '…' : ''
+              }</div>
+              </div>`
+            )
+            .join('')}
+        </div>`
+      : '';
+
+  container.innerHTML = `
+    <div class="insp-header">
+      <div>
+        <div class="danger-pill" style="background:${color}">
+          ${insp.dangerScore.toFixed(1)} / 5.0 · ${esc(label)}
+        </div>
+        <div style="font-size:11px;color:#94a3b8;margin-top:5px">
+          ${insp.lat.toFixed(4)}°, ${insp.lng.toFixed(4)}° · ${
+    ELEVATION_BAND_LABELS[insp.elevationBand]
+  }
+        </div>
+      </div>
+      <div style="display:flex;gap:6px;align-items:center">
+        <button id="insp-route-btn" class="mini-btn" type="button" title="Plan uphill route from this point">Route from here</button>
+        <button id="insp-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
+      </div>
+    </div>
+
+    <div class="metric-grid">
+      <div class="stat-box">
+        <div class="stat-val">${Math.round(insp.slopeDeg)}°</div>
+        <div class="stat-lbl">Slope Angle</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">${insp.aspectCardinal} · ${Math.round(
+    insp.aspectDeg
+  )}°</div>
+        <div class="stat-lbl">Aspect</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">${Math.round(insp.elevationM)} m</div>
+        <div class="stat-lbl">${elevFt.toLocaleString()} ft</div>
+      </div>
+      <div class="stat-box">
+        <div class="stat-val">×${insp.steepnessMultiplier.toFixed(2)}</div>
+        <div class="stat-lbl">Terrain Mult</div>
+      </div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-title"><span>Why This Slope Has This Rating</span></div>
+      <div class="factor-list">${factorsHtml}</div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-title">
+        <span>Avalanche Problems &amp; Aspect Rose</span>
+        <span style="font-size:10px;color:#38bdf8">● = this slope</span>
+      </div>
+      ${problemsHtml}
+    </div>
+
+    ${bulletinHtml}
+    ${weatherHtml}
+    ${obsHtml}
+  `;
+
+  container.classList.remove('hidden');
+  container.querySelector('#insp-close-btn')?.addEventListener('click', onClose);
+  container
+    .querySelector('#insp-route-btn')
+    ?.addEventListener('click', () => onStartRouteFromHere(insp.lng, insp.lat));
+}

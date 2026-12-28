@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#0b0f17" />
+    <title>AvyCast — 3D Per-Slope Avalanche Forecast</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="map"></div>
+
+      <!-- Top Bar -->
+      <header class="top-bar">
+        <div class="brand">
+          <div class="brand-dot"></div>
+          <div>
+            <div class="brand-title">AvyCast</div>
+            <div class="brand-sub">3D Per-Slope Avalanche Forecast</div>
+          </div>
+        </div>
+
+        <div class="search-wrap">
+          <input
+            id="zone-search"
+            type="search"
+            placeholder="Jump to zone or peak (e.g. Berthoud, Teton, Zermatt, Lyngen)..."
+            autocomplete="off"
+          />
+          <div id="search-results" class="search-results hidden"></div>
+        </div>
+
+        <button id="sources-btn" class="pill-btn" type="button" title="Data Sources">
+          <span id="sources-badge" class="status-dot loading"></span>
+          <span id="sources-text">Loading sources...</span>
+        </button>
+      </header>
+
+      <!-- Sources popover -->
+      <div id="sources-popover" class="glass-card sources-popover hidden"></div>
+
+      <!-- Bottom-left Controls -->
+      <aside class="control-dock glass-card">
+        <div class="dock-section">
+          <div class="dock-label">3D Overlay</div>
+          <div class="segmented" id="mode-switcher">
+            <button data-mode="danger" class="active" type="button">Slope Danger</button>
+            <button data-mode="slope" type="button">Slope °</button>
+            <button data-mode="aspect" type="button">Aspect</button>
+            <button data-mode="zones" type="button">Zones</button>
+          </div>
+        </div>
+
+        <div class="dock-row">
+          <label class="slider-label">
+            <span>Opacity</span>
+            <input id="opacity-slider" type="range" min="0" max="100" value="78" />
+          </label>
+          <button id="terrain-3d-btn" class="mini-btn active" type="button" title="Toggle 3D Terrain">
+            3D: 1.3×
+          </button>
+          <button id="route-mode-btn" class="mini-btn route-btn" type="button" title="Safe Uphill Route Planner">
+            Uphill Route
+          </button>
+        </div>
+
+        <div class="legend" id="legend-bar">
+          <div class="legend-gradient"></div>
+          <div class="legend-labels">
+            <span>Low</span>
+            <span>Mod</span>
+            <span>Cons</span>
+            <span>High</span>
+            <span>Ext</span>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Route Planner Card -->
+      <section id="route-panel" class="glass-card route-panel hidden"></section>
+
+      <!-- Slope Attribution Inspector Drawer -->
+      <aside id="inspector-drawer" class="glass-card inspector-drawer hidden"></aside>
+
+      <!-- Subtle tap hint on first load -->
+      <div id="tap-hint" class="tap-hint">
+        Tap any mountain slope to inspect its danger rating &amp; contributing factors
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

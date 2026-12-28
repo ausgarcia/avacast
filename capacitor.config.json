@@ -1,0 +1,8 @@
+{
+  "appId": "com.ausgarcia.avyscope3d",
+  "appName": "AvyCast",
+  "webDir": "dist",
+  "android": {
+    "allowMixedContent": true
+  }
+}

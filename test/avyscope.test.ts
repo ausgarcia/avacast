@@ -1,0 +1,204 @@
+import { describe, expect, it } from 'vitest';
+import { solveSafeUphillGrid } from '../src/routing/uphillRouter';
+import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
+import { parseNacLocationRose } from '../src/sources/avalancheOrg';
+import { parseVarsomExpositions } from '../src/sources/varsomNorway';
+import {
+  evaluateSlopeDangerFast,
+  evaluateSlopeWithAttribution,
+  steepnessFactor,
+} from '../src/terrain/dangerModel';
+import { computeSlopeAndAspect, decodeTerrarium } from '../src/terrain/demMath';
+import { createEmptyRose, type NormalizedForecast } from '../src/types';
+
+function makeNorthDangerForecast(): NormalizedForecast {
+  const rose = createEmptyRose();
+  rose.upper.N = true;
+  rose.upper.NE = true;
+  rose.upper.NW = true;
+  rose.middle.N = true;
+
+  return {
+    id: 'test:1',
+    source: 'avalanche-org',
+    sourceLabel: 'Test Center',
+    centerId: 'TEST',
+    zoneId: '1',
+    centerName: 'Test Avalanche Center',
+    zoneName: 'Front Range',
+    regionLabel: 'CO, USA',
+    url: 'https://avalanche.org',
+    publishedAt: null,
+    expiresAt: null,
+    offSeason: false,
+    overallDanger: 3,
+    elevationDanger: { lower: 1, middle: 2, upper: 3 },
+    treelineM: { lowerMaxM: 2950, upperMinM: 3400 },
+    bottomLine: 'Avoid steep north-facing slopes above treeline.',
+    travelAdvice: 'Stick to low-angle or south-facing terrain.',
+    hazardDiscussion: '',
+    weatherDiscussion: '',
+    problems: [
+      {
+        id: 'p1',
+        name: 'Wind Slab',
+        problemType: 'wind-slab',
+        rank: 1,
+        likelihood: 'likely',
+        likelihoodWeight: 0.8,
+        sizeMin: 2,
+        sizeMax: 3,
+        rose,
+        discussion: 'Winds loaded north-facing alpine bowls.',
+      },
+    ],
+    detailedLoaded: true,
+    centroid: [-105.78, 39.8],
+    bbox: [-106, 39.5, -105.5, 40.0],
+    geometry: {
+      type: 'Polygon',
+      coordinates: [
+        [
+          [-106, 39.5],
+          [-105.5, 39.5],
+          [-105.5, 40],
+          [-106, 40],
+          [-106, 39.5],
+        ],
+      ],
+    },
+  };
+}
+
+describe('DEM terrain math', () => {
+  it('decodes Terrarium RGB to meters accurately', () => {
+    // 0m = 32768 -> R=128, G=0, B=0
+    expect(decodeTerrarium(128, 0, 0)).toBeCloseTo(0, 3);
+    // 3000m = 35768 -> R=139, G=184, B=0
+    expect(decodeTerrarium(139, 184, 0)).toBeCloseTo(3000, 3);
+  });
+
+  it('computes exact slope angle and cardinal aspect for synthetic planes', () => {
+    const w = 5;
+    const h = 5;
+    const cellM = 10;
+
+    // North-facing 45-degree slope: elevation rises toward South (+y)
+    const northSlope = new Float32Array(w * h);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) northSlope[y * w + x] = 3000 + y * cellM;
+    }
+    const nRes = computeSlopeAndAspect(northSlope, w, h, 2, 2, cellM);
+    expect(nRes.slopeDeg).toBeCloseTo(45, 1);
+    expect(nRes.aspectDeg).toBeCloseTo(0, 1);
+
+    // East-facing 30-degree slope: elevation rises toward West (-x)
+    const eastSlope = new Float32Array(w * h);
+    const tan30 = Math.tan((30 * Math.PI) / 180);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) eastSlope[y * w + x] = 3000 - x * cellM * tan30;
+    }
+    const eRes = computeSlopeAndAspect(eastSlope, w, h, 2, 2, cellM);
+    expect(eRes.slopeDeg).toBeCloseTo(30, 1);
+    expect(eRes.aspectDeg).toBeCloseTo(90, 1);
+  });
+});
+
+describe('Per-slope avalanche danger model', () => {
+  it('assigns much higher danger to steep north-facing alpine slopes than south-facing or flat terrain', () => {
+    const fc = makeNorthDangerForecast();
+
+    const northSteep = evaluateSlopeDangerFast(3600, 37, 0, fc);
+    const eastSteep = evaluateSlopeDangerFast(3600, 37, 90, fc);
+    const southSteep = evaluateSlopeDangerFast(3600, 37, 180, fc);
+    const flatNorth = evaluateSlopeDangerFast(3600, 12, 0, fc);
+
+    expect(northSteep.dangerScore).toBeGreaterThan(3.4);
+    expect(northSteep.dangerScore).toBeGreaterThan(eastSteep.dangerScore);
+    expect(northSteep.dangerScore - southSteep.dangerScore).toBeGreaterThan(1.0);
+    expect(flatNorth.dangerScore).toBe(0);
+    expect(steepnessFactor(38)).toBeGreaterThan(steepnessFactor(24));
+  });
+
+  it('produces complete factor attribution and wind-loading alert', () => {
+    const fc = makeNorthDangerForecast();
+    const res = evaluateSlopeWithAttribution(3600, 36, 5, fc, {
+      snowfall24hCm: 22,
+      snowfall72hCm: 40,
+      snowDepthCm: 145,
+      windSpeedKmh: 38,
+      windDirectionDeg: 185, // S wind loads N slopes
+      windFromCardinal: 'S',
+      leewardAspect: 'N',
+      isWindLoaded: true,
+      freezingLevelM: 2800,
+      tempC: -6,
+      fetchedAt: new Date().toISOString(),
+    });
+
+    expect(res.problemMatches[0].matched).toBe(true);
+    expect(res.factors.some((f) => f.label.includes('Wind-Loading'))).toBe(true);
+    expect(res.factors.some((f) => f.label.includes('Wind Slab'))).toBe(true);
+    expect(res.dangerScore).toBeGreaterThan(3.8);
+  });
+});
+
+describe('Multi-source rose parsers', () => {
+  it('parses Avalanche.org location rose', () => {
+    const rose = parseNacLocationRose(['north upper', 'northeast upper', 'west middle']);
+    expect(rose.upper.N).toBe(true);
+    expect(rose.upper.NE).toBe(true);
+    expect(rose.upper.S).toBe(false);
+    expect(rose.middle.W).toBe(true);
+  });
+
+  it('parses Avalanche Canada problem factors', () => {
+    const parsed = parseAvCanProblemFactors([
+      { type: { value: 'elevation' }, graphic: { id: 'elevation-0-1-1_en', alt: 'Treeline, Alpine' } },
+      { type: { value: 'aspect' }, graphic: { id: 'aspect-1-1-0-0-0-0-0-1_en', alt: 'North, Northeast, Northwest' } },
+      { type: { value: 'likelihood' }, graphic: { id: 'likelihood-likely_en', alt: 'Likely' } },
+      { type: { value: 'size' }, graphic: { id: 'size-2-3_en', alt: '2 - 3' } },
+    ]);
+    expect(parsed.rose.upper.N).toBe(true);
+    expect(parsed.rose.upper.NW).toBe(true);
+    expect(parsed.rose.upper.S).toBe(false);
+    expect(parsed.rose.lower.N).toBe(false);
+    expect(parsed.sizeMin).toBe(2);
+    expect(parsed.sizeMax).toBe(3);
+  });
+
+  it('parses Norway Varsom binary exposition string', () => {
+    const parsed = parseVarsomExpositions('11000001', 900, 1);
+    expect(parsed.rose.upper.N).toBe(true);
+    expect(parsed.rose.upper.NE).toBe(true);
+    expect(parsed.rose.upper.NW).toBe(true);
+    expect(parsed.rose.upper.S).toBe(false);
+    expect(parsed.lowerBoundM).toBe(900);
+  });
+});
+
+describe('A* safe uphill router', () => {
+  it('routes around a high-danger avalanche bowl instead of going straight through', () => {
+    const w = 25;
+    const h = 25;
+    const elev = new Float32Array(w * h);
+    const slope = new Float32Array(w * h);
+    const danger = new Float32Array(w * h);
+
+    // Gentle uphill from y=22 to y=2, with a dangerous red bowl right in the middle
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        elev[idx] = 2000 + (h - 1 - y) * 12;
+        slope[idx] = 18;
+        const inBowl = x >= 8 && x <= 16 && y >= 8 && y <= 16;
+        danger[idx] = inBowl ? 4.2 : 0.4;
+      }
+    }
+
+    const path = solveSafeUphillGrid(w, h, 30, elev, slope, danger, 12, 22, 12, 2, 6.0);
+    expect(path).not.toBeNull();
+    const hitsDanger = path!.some(([x, y]) => danger[y * w + x] > 3.0);
+    expect(hitsDanger).toBe(false);
+  });
+});
