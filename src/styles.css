@@ -76,12 +76,12 @@ body,
   flex-shrink: 0;
 }
 
-.brand-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #38bdf8, #f97316);
-  box-shadow: 0 0 10px rgba(56, 189, 248, 0.7);
+.brand-icon {
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  flex-shrink: 0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
 }
 
 .brand-title {

@@ -1,0 +1,35 @@
+<svg viewBox="0 0 512 512" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="100%" stop-color="#dceefb"/>
+    </linearGradient>
+    <linearGradient id="left" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#0f172a"/>
+      <stop offset="100%" stop-color="#1e293b"/>
+    </linearGradient>
+    <linearGradient id="right" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#3b4d66"/>
+      <stop offset="100%" stop-color="#1e3a5f"/>
+    </linearGradient>
+    <linearGradient id="wave" x1="0" y1="0.85" x2="1" y2="0.1">
+      <stop offset="0%" stop-color="#f59e0b"/>
+      <stop offset="48%" stop-color="#ea580c"/>
+      <stop offset="100%" stop-color="#e11d48"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#bg)"/>
+  <g fill="none" stroke="#0284c7" stroke-opacity="0.16" stroke-width="3.2">
+    <path d="M -20 140 C 80 90, 170 40, 290 68 C 400 94, 460 60, 532 95"/>
+    <path d="M -20 220 C 90 170, 180 120, 286 154 C 390 186, 450 156, 532 190"/>
+    <path d="M -20 315 C 95 270, 185 235, 290 264 C 395 294, 455 268, 532 300"/>
+    <path d="M -20 420 C 110 385, 210 356, 320 388 C 415 415, 470 398, 532 422"/>
+    <path d="M 60 -10 C 120 42, 215 16, 310 34 C 390 48, 450 22, 510 -10"/>
+  </g>
+  <polygon points="104,398 256,92 256,226 176,398" fill="url(#left)"/>
+  <polygon points="256,92 408,398 336,398 256,226" fill="url(#right)"/>
+  <path d="M 122 336 C 186 246, 294 226, 406 286 C 334 294, 264 326, 210 398 L 104 398 Z" fill="url(#wave)"/>
+  <path d="M 196 284 C 252 248, 320 248, 386 278" stroke="#ffffff" stroke-width="8" stroke-linecap="round" fill="none" opacity="0.95"/>
+  <circle cx="406" cy="248" r="8.5" fill="#e11d48"/>
+  <circle cx="426" cy="268" r="4.5" fill="#f59e0b"/>
+</svg>
