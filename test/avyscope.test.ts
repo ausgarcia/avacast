@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { solveSafeUphillGrid } from '../src/routing/uphillRouter';
 import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
 import { parseNacLocationRose } from '../src/sources/avalancheOrg';
+import { parseCaamlBulletins } from '../src/sources/eawsEuregio';
 import { parseVarsomExpositions } from '../src/sources/varsomNorway';
 import {
   evaluateSlopeDangerFast,
@@ -174,6 +175,36 @@ describe('Multi-source rose parsers', () => {
     expect(parsed.rose.upper.NW).toBe(true);
     expect(parsed.rose.upper.S).toBe(false);
     expect(parsed.lowerBoundM).toBe(900);
+  });
+
+  it('parses EAWS Euregio CAAMLv6 bulletins into micro-region polygons', () => {
+    const parsed = parseCaamlBulletins(
+      [
+        {
+          bulletinID: 'b-test',
+          regions: [{ regionID: 'AT-07-04-01', name: 'Arlberg' }],
+          dangerRatings: [
+            { mainValue: 'considerable', elevation: { lowerBound: '2000' } },
+            { mainValue: 'moderate', elevation: { upperBound: '2000' } },
+          ],
+          avalancheProblems: [
+            {
+              problemType: 'wind_slab',
+              aspects: ['N', 'NE', 'E'],
+              elevation: { lowerBound: '2000' },
+              comment: 'Fresh wind slabs on north and east aspects.',
+            },
+          ],
+        },
+      ],
+      'Euregio',
+      'https://avalanche.report'
+    );
+    expect(parsed.length).toBe(1);
+    expect(parsed[0].overallDanger).toBe(3);
+    expect(parsed[0].elevationDanger.upper).toBe(3);
+    expect(parsed[0].problems[0].rose.upper.N).toBe(true);
+    expect(parsed[0].problems[0].rose.upper.S).toBe(false);
   });
 });
 

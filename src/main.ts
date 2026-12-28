@@ -8,6 +8,7 @@ maplibregl.setWorkerUrl(workerUrl);
 import { AvalancheAggregator } from './sources/aggregator';
 import { degreesToAspect } from './sources/geoUtils';
 import { fetchSlopeWeather } from './sources/openMeteo';
+import { fetchNearestSnotel } from './sources/snotel';
 import {
   evaluateSlopeWithAttribution,
   scoreToLevel,
@@ -41,6 +42,8 @@ const PRESETS: PresetLocation[] = [
   { name: 'Mt. Baker Backcountry', region: 'Washington (NWAC)', lng: -121.685, lat: 48.857, zoom: 12.0, bearing: -15 },
   { name: 'Rogers Pass', region: 'BC, Canada (AvCan)', lng: -117.52, lat: 51.3, zoom: 11.8, bearing: 20 },
   { name: 'Zermatt / Valais', region: 'Switzerland (SLF)', lng: 7.749, lat: 46.02, zoom: 11.8, bearing: -20 },
+  { name: 'Stubai / Tyrol', region: 'Tyrol, Austria (EAWS)', lng: 11.16, lat: 47.08, zoom: 12.0, bearing: -15 },
+  { name: 'Sella / Dolomites', region: 'South Tyrol & Trentino, Italy (EAWS)', lng: 11.82, lat: 46.51, zoom: 12.0, bearing: 10 },
   { name: 'Lyngen Alps', region: 'Norway (Varsom)', lng: 20.1, lat: 69.62, zoom: 11.5, bearing: 10 },
 ];
 
@@ -335,7 +338,7 @@ function renderSourcesUI() {
       )
       .join('')}
     <div style="font-size:10px;color:#94a3b8;margin-top:8px">
-      + Open-Meteo live snow/wind/freezing level &amp; AWS 3D Terrarium DEM
+      + USDA SNOTEL snowpack stations, Open-Meteo snow/wind &amp; AWS 3D Terrarium DEM
     </div>
   `;
 }
@@ -600,6 +603,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     ...initialEval,
     forecast: fc,
     weather: null,
+    snotel: null,
     observations: [],
   };
 
@@ -629,9 +633,11 @@ async function inspectSlopeAt(lng: number, lat: number) {
     openRouteFromHere
   );
 
-  // Fetch live Open-Meteo snow/wind + NAC observations in parallel
-  const [weather, observations] = await Promise.all([
+  // Fetch live Open-Meteo snow/wind, nearest USDA SNOTEL station, and NAC observations in parallel
+  const stateHint = fc?.regionLabel?.split(',')[0]?.trim();
+  const [weather, snotel, observations] = await Promise.all([
     fetchSlopeWeather(lat, lng, terrain.aspectDeg),
+    fetchNearestSnotel(lat, lng, stateHint),
     fc ? aggregator.getObservations(fc) : Promise.resolve([]),
   ]);
 
@@ -649,6 +655,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
       ...baseInspection,
       ...enrichedEval,
       weather,
+      snotel,
       observations,
     },
     false,

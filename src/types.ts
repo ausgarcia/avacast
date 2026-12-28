@@ -78,6 +78,7 @@ export type SourceId =
   | 'avalanche-org'
   | 'avalanche-canada'
   | 'slf-switzerland'
+  | 'eaws-euregio'
   | 'varsom-norway';
 
 export interface AvalancheProblem {
@@ -168,6 +169,18 @@ export interface ProblemMatchResult {
   reason: string;
 }
 
+export interface SnotelReading {
+  stationTriplet: string;
+  name: string;
+  state: string;
+  elevationM: number;
+  distanceKm: number;
+  snowDepthCm: number | null;
+  sweMm: number | null;
+  tempC: number | null;
+  date: string;
+}
+
 export interface SlopeInspection {
   lat: number;
   lng: number;
@@ -184,6 +197,7 @@ export interface SlopeInspection {
   problemMatches: ProblemMatchResult[];
   factors: SlopeFactorContribution[];
   weather: SlopeWeather | null;
+  snotel: SnotelReading | null;
   observations: FieldObservation[];
 }
 

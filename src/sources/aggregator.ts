@@ -13,6 +13,7 @@ import {
   fetchAvalancheOrgObservations,
   fetchAvalancheOrgZones,
 } from './avalancheOrg';
+import { fetchEawsEuregioZones } from './eawsEuregio';
 import { bboxesIntersect, pointInGeometry } from './geoUtils';
 import { fetchSlfSwitzerlandZones } from './slfSwitzerland';
 import { fetchVarsomNorwayZones } from './varsomNorway';
@@ -43,7 +44,14 @@ export class AvalancheAggregator {
     'slf-switzerland': {
       id: 'slf-switzerland',
       label: 'SLF Switzerland (EAWS)',
-      region: 'Alps',
+      region: 'Switzerland',
+      status: 'loading',
+      count: 0,
+    },
+    'eaws-euregio': {
+      id: 'eaws-euregio',
+      label: 'EAWS Austria & Italy',
+      region: 'Tyrol · Carinthia · Dolomites',
       status: 'loading',
       count: 0,
     },
@@ -81,6 +89,7 @@ export class AvalancheAggregator {
       { id: 'avalanche-org', run: fetchAvalancheOrgZones },
       { id: 'avalanche-canada', run: fetchAvalancheCanadaZones },
       { id: 'slf-switzerland', run: fetchSlfSwitzerlandZones },
+      { id: 'eaws-euregio', run: fetchEawsEuregioZones },
       { id: 'varsom-norway', run: fetchVarsomNorwayZones },
     ];
 

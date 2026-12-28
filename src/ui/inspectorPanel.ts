@@ -163,6 +163,40 @@ export function renderInspectorPanel(
       ? `<div class="section-block"><div class="section-title">Live Snow &amp; Wind</div><div class="prose">Fetching Open-Meteo mountain weather…</div></div>`
       : '';
 
+  const snotelHtml = insp.snotel
+    ? `<div class="section-block">
+        <div class="section-title">
+          <span>Nearest SNOTEL Snowpack Station</span>
+          <span class="tag">${insp.snotel.distanceKm} km away</span>
+        </div>
+        <div style="font-size:12px;font-weight:600;margin-bottom:6px">${esc(
+          insp.snotel.name
+        )} (${esc(insp.snotel.state)} · ${insp.snotel.elevationM} m)</div>
+        <div class="elev-table">
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snotel.snowDepthCm !== null
+                ? `${insp.snotel.snowDepthCm} cm`
+                : '—'
+            }</div>
+            <div class="stat-lbl">Snow Depth</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snotel.sweMm !== null ? `${insp.snotel.sweMm} mm` : '—'
+            }</div>
+            <div class="stat-lbl">Water Equiv (SWE)</div>
+          </div>
+          <div class="stat-box">
+            <div class="stat-val">${
+              insp.snotel.tempC !== null ? `${insp.snotel.tempC}°C` : '—'
+            }</div>
+            <div class="stat-lbl">Obs Temp (${esc(insp.snotel.date)})</div>
+          </div>
+        </div>
+      </div>`
+    : '';
+
   const obsHtml =
     insp.observations.length > 0
       ? `<div class="section-block">
@@ -242,6 +276,7 @@ export function renderInspectorPanel(
 
     ${bulletinHtml}
     ${weatherHtml}
+    ${snotelHtml}
     ${obsHtml}
   `;
 
