@@ -23,6 +23,7 @@ import {
   fetchReportedAvalanches,
   findNearbyReportedAvalanches,
 } from './sources/reportedAvalanches';
+import { searchPlaces, type PlaceSearchResult } from './sources/geocoder';
 import { ArController } from './ar/arController';
 import {
   evaluateSlopeWithAttribution,
@@ -76,6 +77,7 @@ let refreshTimer: number | null = null;
 // Independent direct-data layer visibility flags
 const layerVis = {
   slopeOverlay: true,
+  mapLabels: true,
   zoneFills: false,
   zoneOutlines: true,
   snotelStations: true,
@@ -254,6 +256,13 @@ function updateAvyTileSource() {
     );
     map.setPaintProperty('avy-overlay-layer', 'raster-opacity', overlayOpacity);
   }
+  if (map.getLayer('map-labels-layer')) {
+    map.setLayoutProperty(
+      'map-labels-layer',
+      'visibility',
+      layerVis.mapLabels ? 'visible' : 'none'
+    );
+  }
   if (map.getLayer('snotel-circles')) {
     map.setLayoutProperty(
       'snotel-circles',
@@ -374,6 +383,28 @@ map.on('load', () => {
     paint: {
       'raster-opacity': overlayOpacity,
       'raster-resampling': 'linear',
+    },
+  });
+
+  // Transparent place, town, highway & boundary labels draped over terrain & danger overlay
+  map.addSource('map-labels', {
+    type: 'raster',
+    tiles: [
+      'https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}',
+    ],
+    tileSize: 256,
+    maxzoom: 16,
+  });
+
+  map.addLayer({
+    id: 'map-labels-layer',
+    type: 'raster',
+    source: 'map-labels',
+    layout: {
+      visibility: layerVis.mapLabels ? 'visible' : 'none',
+    },
+    paint: {
+      'raster-opacity': 0.92,
     },
   });
 
@@ -650,17 +681,18 @@ map.on('load', () => {
         </div>
       </div>`;
 
-    const needsMinDetail =
-      report.source === 'avalanche-canada-min' &&
-      report.imageCount > 0 &&
-      report.imageUrls.length === 0;
+    const needsDetail =
+      (report.source === 'avalanche-canada-min' &&
+        report.imageCount > 0 &&
+        report.imageUrls.length === 0) ||
+      (report.source === 'caic-co' && report.imageUrls.length === 0);
 
     const popup = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
       .setLngLat(coords)
-      .setHTML(renderPopupHtml(report.imageUrls, report.summary, needsMinDetail))
+      .setHTML(renderPopupHtml(report.imageUrls, report.summary, needsDetail))
       .addTo(map);
 
-    if (needsMinDetail) {
+    if (needsDetail) {
       const detail = await fetchMinSubmissionDetail(report);
       popup.setHTML(
         renderPopupHtml(detail.imageUrls, detail.summary || report.summary, false)
@@ -755,9 +787,17 @@ function renderSourcesUI() {
 
     <label class="layer-toggle">
       <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="mapLabels" ${layerVis.mapLabels ? 'checked' : ''} />
+        <span class="source-dot" style="background:#e2e8f0"></span>
+        <span><strong>Place &amp; Road Labels</strong><div style="font-size:10px;color:#94a3b8">Towns, peaks, highways &amp; borders</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
         <input type="checkbox" data-layer="reportedAvalanches" ${layerVis.reportedAvalanches ? 'checked' : ''} />
         <span class="source-dot" style="background:#f43f5e"></span>
-        <span><strong>Reported Avalanches</strong><div style="font-size:10px;color:#94a3b8">MIN &amp; Regobs recent reports (${reportedAvalanchesList.length || '…'} pins)</div></span>
+        <span><strong>Reported Avalanches</strong><div style="font-size:10px;color:#94a3b8">CAIC CO, MIN &amp; Regobs (${reportedAvalanchesList.length || '…'} pins)</div></span>
       </span>
     </label>
 
@@ -837,11 +877,32 @@ aggregator.subscribe(() => {
 renderSourcesUI();
 aggregator.loadAllSources();
 
-// --- Search / Quick-Jump ---
+// --- Search / Quick-Jump (Presets + Forecast Zones + Global Place Geocoding) ---
 const searchInput = document.getElementById('zone-search') as HTMLInputElement;
 const searchResults = document.getElementById('search-results')!;
 
-function renderSearchDropdown(query: string) {
+let geocodeTimer: number | null = null;
+let geocodeAbort: AbortController | null = null;
+let latestPlaceResults: PlaceSearchResult[] = [];
+let latestPlaceQuery = '';
+let isGeocoding = false;
+
+function escapeSearchHtml(s: string): string {
+  return s
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function flyToPlace(place: PlaceSearchResult) {
+  map.flyTo({ center: [place.lng, place.lat], zoom: place.zoom, pitch: 56 });
+  searchResults.classList.add('hidden');
+  searchInput.value = place.name;
+  searchInput.blur();
+}
+
+function getLocalSearchMatches(query: string) {
   const q = query.trim().toLowerCase();
   const matchedPresets = PRESETS.filter(
     (p) =>
@@ -858,35 +919,64 @@ function renderSearchDropdown(query: string) {
           fc.centerName.toLowerCase().includes(q) ||
           fc.regionLabel.toLowerCase().includes(q))
     )
-    .slice(0, 12);
+    .slice(0, 8);
+  return { q, matchedPresets, matchedZones };
+}
+
+function renderSearchDropdown(query: string) {
+  const { q, matchedPresets, matchedZones } = getLocalSearchMatches(query);
+  const places = q.length >= 2 && latestPlaceQuery === q ? latestPlaceResults : [];
 
   let html = '';
-  if (matchedPresets.length > 0) {
-    html += `<div class="search-group-label">Featured 3D Mountain Areas</div>`;
-    html += matchedPresets
+  if (places.length > 0) {
+    html += `<div class="search-group-label">Places, Towns &amp; Peaks</div>`;
+    html += places
       .map(
-        (p, i) => `<button class="search-item" data-preset="${i}" type="button">
-          <span><strong>${p.name}</strong><div class="search-item-meta">${p.region}</div></span>
-          <span class="tag">3D View</span>
+        (pl, i) => `<button class="search-item" data-place="${i}" type="button">
+          <span><strong>${escapeSearchHtml(pl.name)}</strong><div class="search-item-meta">${escapeSearchHtml(pl.subtitle)}</div></span>
+          <span class="tag">${escapeSearchHtml(pl.kind)}</span>
         </button>`
       )
       .join('');
+  } else if (q.length >= 2 && isGeocoding) {
+    html += `<div style="padding:10px 12px;font-size:12px;color:#94a3b8">Searching places for "${escapeSearchHtml(query.trim())}"…</div>`;
   }
+
   if (matchedZones.length > 0) {
     html += `<div class="search-group-label">Aggregated Forecast Zones</div>`;
     html += matchedZones
       .map(
         (fc) => `<button class="search-item" data-zone="${fc.id}" type="button">
-          <span><strong>${fc.zoneName}</strong><div class="search-item-meta">${fc.centerName} · ${fc.regionLabel}</div></span>
+          <span><strong>${escapeSearchHtml(fc.zoneName)}</strong><div class="search-item-meta">${escapeSearchHtml(fc.centerName)} · ${escapeSearchHtml(fc.regionLabel)}</div></span>
           <span class="tag" style="color:${DANGER_COLORS[fc.overallDanger]}">${DANGER_LABELS[fc.overallDanger]}</span>
         </button>`
       )
       .join('');
   }
 
+  if (matchedPresets.length > 0) {
+    html += `<div class="search-group-label">Featured 3D Mountain Areas</div>`;
+    html += matchedPresets
+      .map(
+        (p, i) => `<button class="search-item" data-preset="${i}" type="button">
+          <span><strong>${escapeSearchHtml(p.name)}</strong><div class="search-item-meta">${escapeSearchHtml(p.region)}</div></span>
+          <span class="tag">3D View</span>
+        </button>`
+      )
+      .join('');
+  }
+
   searchResults.innerHTML =
-    html || `<div style="padding:12px;font-size:12px;color:#94a3b8">No matching zones found.</div>`;
+    html ||
+    `<div style="padding:12px;font-size:12px;color:#94a3b8">No matching places or zones found.</div>`;
   searchResults.classList.remove('hidden');
+
+  searchResults.querySelectorAll<HTMLButtonElement>('[data-place]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const pl = places[Number(btn.dataset.place)];
+      if (pl) flyToPlace(pl);
+    });
+  });
 
   searchResults.querySelectorAll<HTMLButtonElement>('[data-preset]').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -894,6 +984,7 @@ function renderSearchDropdown(query: string) {
       map.flyTo({ center: [p.lng, p.lat], zoom: p.zoom, pitch: 58, bearing: p.bearing });
       searchResults.classList.add('hidden');
       searchInput.value = p.name;
+      searchInput.blur();
     });
   });
 
@@ -904,14 +995,95 @@ function renderSearchDropdown(query: string) {
         map.flyTo({ center: fc.centroid, zoom: 11.4, pitch: 56 });
         aggregator.ensureDetail(fc).then(() => scheduleTileRefresh());
         searchInput.value = fc.zoneName;
+        searchInput.blur();
       }
       searchResults.classList.add('hidden');
     });
   });
 }
 
+function schedulePlaceSearch(rawQuery: string) {
+  const q = rawQuery.trim().toLowerCase();
+  if (geocodeTimer !== null) {
+    clearTimeout(geocodeTimer);
+    geocodeTimer = null;
+  }
+  if (geocodeAbort) {
+    geocodeAbort.abort();
+    geocodeAbort = null;
+  }
+  if (q.length < 2) {
+    isGeocoding = false;
+    latestPlaceResults = [];
+    latestPlaceQuery = '';
+    renderSearchDropdown(rawQuery);
+    return;
+  }
+  if (latestPlaceQuery === q) {
+    renderSearchDropdown(rawQuery);
+    return;
+  }
+  isGeocoding = true;
+  renderSearchDropdown(rawQuery);
+  geocodeTimer = window.setTimeout(async () => {
+    geocodeTimer = null;
+    const ac = new AbortController();
+    geocodeAbort = ac;
+    const results = await searchPlaces(rawQuery, ac.signal);
+    if (ac.signal.aborted) return;
+    isGeocoding = false;
+    latestPlaceQuery = q;
+    latestPlaceResults = results;
+    if (searchInput.value.trim().toLowerCase() === q) {
+      renderSearchDropdown(searchInput.value);
+    }
+  }, 240);
+}
+
 searchInput.addEventListener('focus', () => renderSearchDropdown(searchInput.value));
-searchInput.addEventListener('input', () => renderSearchDropdown(searchInput.value));
+searchInput.addEventListener('input', () => schedulePlaceSearch(searchInput.value));
+searchInput.addEventListener('keydown', async (e) => {
+  if (e.key !== 'Enter') return;
+  e.preventDefault();
+  const raw = searchInput.value.trim();
+  if (!raw) return;
+  const { q, matchedPresets, matchedZones } = getLocalSearchMatches(raw);
+
+  // Prefer already-fetched place results, then exact preset/zone, else geocode immediately
+  if (latestPlaceQuery === q && latestPlaceResults.length > 0) {
+    flyToPlace(latestPlaceResults[0]);
+    return;
+  }
+  if (matchedPresets.length > 0 && q.length >= 2) {
+    const p = matchedPresets[0];
+    map.flyTo({ center: [p.lng, p.lat], zoom: p.zoom, pitch: 58, bearing: p.bearing });
+    searchResults.classList.add('hidden');
+    searchInput.value = p.name;
+    searchInput.blur();
+    return;
+  }
+  if (matchedZones.length > 0) {
+    const fc = matchedZones[0];
+    map.flyTo({ center: fc.centroid, zoom: 11.4, pitch: 56 });
+    aggregator.ensureDetail(fc).then(() => scheduleTileRefresh());
+    searchResults.classList.add('hidden');
+    searchInput.value = fc.zoneName;
+    searchInput.blur();
+    return;
+  }
+  // Run immediate geocode on Enter so typing "Silverton" + Enter always flies there
+  isGeocoding = true;
+  renderSearchDropdown(raw);
+  const results = await searchPlaces(raw);
+  isGeocoding = false;
+  latestPlaceQuery = q;
+  latestPlaceResults = results;
+  if (results.length > 0) {
+    flyToPlace(results[0]);
+  } else {
+    renderSearchDropdown(raw);
+  }
+});
 document.addEventListener('click', (e) => {
   if (!searchInput.contains(e.target as Node) && !searchResults.contains(e.target as Node)) {
     searchResults.classList.add('hidden');

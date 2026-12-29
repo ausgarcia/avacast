@@ -16,7 +16,9 @@ import { findNearbyReportedAvalanches } from '../src/sources/reportedAvalanches'
 import {
   getCenterMedia,
   getYoutubeUploadsEmbedUrl,
+  getZoneConditionsVideoSearchUrl,
 } from '../src/sources/centerMedia';
+import { parsePhotonFeatures } from '../src/sources/geocoder';
 import { parseVarsomExpositions } from '../src/sources/varsomNorway';
 import {
   evaluateSlopeDangerFast,
@@ -561,5 +563,41 @@ describe('Avalanche path propagation & runout-aware routing', () => {
     expect(media!.observationsUrl).toContain('avalanche.state.co.us');
     const embed = getYoutubeUploadsEmbedUrl(media!.youtubeChannelId!);
     expect(embed).toContain('list=UU');
+    const searchUrl = getZoneConditionsVideoSearchUrl(fc);
+    expect(searchUrl).toContain('CAIC');
+    expect(searchUrl).toContain('avalanche%20conditions');
+    expect(searchUrl).toContain('sp=CAI');
+  });
+
+  it('parses Photon geocoder results for mountain towns & peaks like Silverton', () => {
+    const places = parsePhotonFeatures([
+      {
+        geometry: { coordinates: [-107.6645, 37.8119] },
+        properties: {
+          name: 'Silverton',
+          county: 'San Juan County',
+          state: 'Colorado',
+          country: 'United States',
+          osm_key: 'place',
+          osm_value: 'town',
+        },
+      },
+      {
+        geometry: { coordinates: [-107.715, 37.8356] },
+        properties: {
+          name: 'Anvil Mountain',
+          state: 'Colorado',
+          country: 'United States',
+          osm_key: 'natural',
+          osm_value: 'peak',
+        },
+      },
+    ]);
+    expect(places).toHaveLength(2);
+    expect(places[0].name).toBe('Silverton');
+    expect(places[0].kind).toBe('Town');
+    expect(places[0].subtitle).toContain('Colorado');
+    expect(places[1].kind).toBe('Peak');
+    expect(places[1].zoom).toBeGreaterThan(places[0].zoom);
   });
 });

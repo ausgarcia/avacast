@@ -2,6 +2,67 @@ import type { ReportedAvalanche } from '../types';
 
 const MIN_SUBMISSIONS_URL = 'https://api.avalanche.ca/min/en/submissions';
 const REGOBS_SEARCH_URL = 'https://api.regobs.no/v5/Search';
+const CAIC_AVY_OBS_URL =
+  'https://api.avalanche.state.co.us/api/v2/avalanche_observations';
+const CAIC_REPORT_URL =
+  'https://api.avalanche.state.co.us/api/v2/observation_reports';
+
+interface CaicAvyObsItem {
+  id: string;
+  observed_at?: string;
+  created_at?: string;
+  latitude?: number | string | null;
+  longitude?: number | string | null;
+  location?: string | null;
+  area?: string | null;
+  landmark?: string | null;
+  comments?: string | null;
+  full_name?: string | null;
+  type_code?: string | null;
+  aspect?: string | null;
+  elevation?: string | null;
+  relative_size?: string | null;
+  destructive_size?: string | null;
+  primary_trigger?: string | null;
+  number?: number | null;
+  backcountry_zone?: { title?: string } | null;
+  observation_report?: { id?: string } | string | null;
+}
+
+interface CaicReportDetail {
+  description?: string | null;
+  report_title?: string | null;
+  assets?: Array<{
+    type?: string;
+    reduced_url?: string;
+    thumb_url?: string;
+    full_url?: string;
+  }>;
+}
+
+const CAIC_TYPE_LABELS: Record<string, string> = {
+  SS: 'Soft Slab',
+  HS: 'Hard Slab',
+  L: 'Loose Dry',
+  WL: 'Wet Loose',
+  WS: 'Wet Slab',
+  C: 'Cornice',
+  G: 'Glide',
+  I: 'Ice Fall',
+  U: 'Unknown Type',
+};
+
+const CAIC_TRIGGER_LABELS: Record<string, string> = {
+  N: 'Natural',
+  AS: 'Skier',
+  AR: 'Snowboarder',
+  AM: 'Snowmobiler',
+  AF: 'Foot',
+  AA: 'Artificial',
+  AC: 'Cornice',
+  AU: 'Human (Unknown)',
+  U: 'Unknown',
+};
 
 interface MinListItem {
   id: string;
@@ -65,7 +126,8 @@ interface RegobsItem {
 }
 
 let cachedReports: ReportedAvalanche[] | null = null;
-const minDetailCache = new Map<string, { imageUrls: string[]; summary?: string }>();
+const detailCache = new Map<string, { imageUrls: string[]; summary?: string }>();
+const caicReportIdMap = new Map<string, string>();
 
 function isoDateDaysAgo(daysAgo: number): string {
   const d = new Date(Date.now() - daysAgo * 86_400_000);
@@ -147,11 +209,38 @@ async function fetchMinAvalanches(days: number): Promise<ReportedAvalanche[]> {
 export async function fetchMinSubmissionDetail(
   report: ReportedAvalanche
 ): Promise<{ imageUrls: string[]; summary?: string }> {
+  if (report.source === 'caic-co') {
+    const repId = caicReportIdMap.get(report.id);
+    if (!repId) return { imageUrls: report.imageUrls };
+    const cached = detailCache.get(report.id);
+    if (cached) return cached;
+    try {
+      const res = await fetch(`${CAIC_REPORT_URL}/${encodeURIComponent(repId)}`);
+      if (!res.ok) return { imageUrls: [] };
+      const detail = (await res.json()) as CaicReportDetail;
+      const imageUrls = (detail.assets ?? [])
+        .map((a) => a.reduced_url || a.thumb_url || a.full_url)
+        .filter((u): u is string => typeof u === 'string' && u.startsWith('http'))
+        .slice(0, 4);
+      const desc = cleanLabel(detail.description);
+      const summary = desc ? desc.slice(0, 220) : undefined;
+      const result = { imageUrls, summary };
+      detailCache.set(report.id, result);
+      report.imageUrls = imageUrls;
+      report.imageCount = imageUrls.length;
+      if (summary && (!report.summary || report.summary.length < 40)) {
+        report.summary = summary;
+      }
+      return result;
+    } catch {
+      return { imageUrls: [] };
+    }
+  }
   if (report.source !== 'avalanche-canada-min') {
     return { imageUrls: report.imageUrls };
   }
   const rawId = report.id.replace(/^min:/, '');
-  const cached = minDetailCache.get(rawId);
+  const cached = detailCache.get(report.id);
   if (cached) return cached;
 
   try {
@@ -175,7 +264,7 @@ export async function fetchMinSubmissionDetail(
     }
 
     const result = { imageUrls, summary };
-    minDetailCache.set(rawId, result);
+    detailCache.set(report.id, result);
     report.imageUrls = imageUrls;
     if (summary) report.summary = summary;
     return result;
@@ -254,15 +343,101 @@ async function fetchRegobsAvalanches(days: number): Promise<ReportedAvalanche[]>
   return out;
 }
 
+async function fetchCaicAvalanches(days: number): Promise<ReportedAvalanche[]> {
+  const res = await fetch(`${CAIC_AVY_OBS_URL}?per=100&page=1`);
+  if (!res.ok) return [];
+  const arr = (await res.json()) as CaicAvyObsItem[];
+  if (!Array.isArray(arr)) return [];
+
+  const nowMs = Date.now();
+  const minMs = nowMs - days * 86_400_000;
+  const maxMs = nowMs + 2 * 86_400_000; // ignore future-year typos (e.g. 2028)
+
+  const out: ReportedAvalanche[] = [];
+  for (const item of arr) {
+    const lat = Number(item.latitude);
+    const lng = Number(item.longitude);
+    if (!Number.isFinite(lat) || !Number.isFinite(lng) || (lat === 0 && lng === 0)) {
+      continue;
+    }
+    const dateStr = item.observed_at || item.created_at || '';
+    const tMs = Date.parse(dateStr);
+    if (!Number.isFinite(tMs) || tMs < minMs || tMs > maxMs) continue;
+
+    const zoneTitle = cleanLabel(item.backcountry_zone?.title) || 'Colorado';
+    const loc =
+      cleanLabel(item.location) ||
+      cleanLabel(item.area) ||
+      cleanLabel(item.landmark);
+    const title = loc ? loc.slice(0, 96) : `${zoneTitle} Avalanche`;
+
+    const dSize = cleanLabel(item.destructive_size);
+    const rSize = cleanLabel(item.relative_size);
+    const sizeLabel = [dSize, rSize].filter(Boolean).join(' / ') || undefined;
+
+    const rawTrigger = cleanLabel(item.primary_trigger);
+    const triggerLabel = rawTrigger
+      ? CAIC_TRIGGER_LABELS[rawTrigger] || rawTrigger
+      : undefined;
+
+    const rawType = cleanLabel(item.type_code);
+    const typeLabel = rawType ? CAIC_TYPE_LABELS[rawType] || rawType : undefined;
+    const aspectLabel = cleanLabel(item.aspect);
+    const comment = cleanLabel(item.comments);
+
+    const repId =
+      typeof item.observation_report === 'string'
+        ? item.observation_report
+        : item.observation_report?.id;
+    const id = `caic:${item.id}`;
+    if (repId) caicReportIdMap.set(id, repId);
+
+    const detailBits = [
+      typeLabel,
+      aspectLabel ? `${aspectLabel} aspect` : undefined,
+      sizeLabel,
+      triggerLabel ? `Trigger: ${triggerLabel}` : undefined,
+      comment,
+    ].filter(Boolean);
+
+    out.push({
+      id,
+      source: 'caic-co',
+      sourceLabel: 'CAIC Colorado',
+      title,
+      region: zoneTitle,
+      author: cleanLabel(item.full_name) || 'CAIC Observer',
+      date: dateStr,
+      lat,
+      lng,
+      avalancheCount: Math.max(1, Number(item.number) || 1),
+      sizeLabel,
+      triggerLabel,
+      summary:
+        detailBits.length > 0
+          ? detailBits.join(' · ').slice(0, 220)
+          : 'CAIC reported avalanche',
+      imageCount: 0,
+      imageUrls: [],
+      url: repId
+        ? `https://avalanche.state.co.us/report/${encodeURIComponent(repId)}`
+        : 'https://avalanche.state.co.us/observations/avalanches',
+    });
+  }
+  return out;
+}
+
 export async function fetchReportedAvalanches(
   days = 21
 ): Promise<ReportedAvalanche[]> {
   if (cachedReports) return cachedReports;
-  const [minRes, regobsRes] = await Promise.allSettled([
+  const [caicRes, minRes, regobsRes] = await Promise.allSettled([
+    fetchCaicAvalanches(days),
     fetchMinAvalanches(days),
     fetchRegobsAvalanches(days),
   ]);
   const combined: ReportedAvalanche[] = [];
+  if (caicRes.status === 'fulfilled') combined.push(...caicRes.value);
   if (minRes.status === 'fulfilled') combined.push(...minRes.value);
   if (regobsRes.status === 'fulfilled') combined.push(...regobsRes.value);
 
@@ -291,5 +466,6 @@ export function findNearbyReportedAvalanches(
 
 export function resetReportedAvalanchesCache(): void {
   cachedReports = null;
-  minDetailCache.clear();
+  detailCache.clear();
+  caicReportIdMap.clear();
 }

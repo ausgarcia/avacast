@@ -234,7 +234,7 @@ export interface RunoutExposure {
 
 export interface ReportedAvalanche {
   id: string;
-  source: 'avalanche-canada-min' | 'varsom-regobs';
+  source: 'avalanche-canada-min' | 'varsom-regobs' | 'caic-co';
   sourceLabel: string;
   title: string;
   region: string;
