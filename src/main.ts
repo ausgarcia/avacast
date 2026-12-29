@@ -865,7 +865,16 @@ function renderSourcesUI() {
 }
 
 sourcesBtn.addEventListener('click', () => {
+  const willOpen = sourcesPopover.classList.contains('hidden');
   sourcesPopover.classList.toggle('hidden');
+  if (willOpen) {
+    searchResults.classList.add('hidden');
+    if (routeState.active) {
+      routeState.active = false;
+      routeModeBtn.classList.remove('active');
+      routePanelEl.classList.add('hidden');
+    }
+  }
 });
 
 aggregator.subscribe(() => {
@@ -1185,6 +1194,10 @@ function refreshRouteUI() {
 
 routeModeBtn.addEventListener('click', () => {
   routeState.active = !routeState.active;
+  if (routeState.active) {
+    sourcesPopover.classList.add('hidden');
+    searchResults.classList.add('hidden');
+  }
   tapHintEl.classList.add('hidden');
   refreshRouteUI();
 });
