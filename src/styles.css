@@ -494,6 +494,16 @@ body,
   box-shadow: none !important;
 }
 
+.user-loc-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #38bdf8;
+  border: 2.5px solid #ffffff;
+  box-shadow: 0 0 0 5px rgba(56, 189, 248, 0.28), 0 2px 8px rgba(0, 0, 0, 0.45);
+  pointer-events: none;
+}
+
 .dock-label {
   font-size: 10px;
   text-transform: uppercase;

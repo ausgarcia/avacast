@@ -110,6 +110,8 @@ const routeState: RoutePanelState = {
 let selectedMarker: maplibregl.Marker | null = null;
 let startMarker: maplibregl.Marker | null = null;
 let endMarker: maplibregl.Marker | null = null;
+let userLocationMarker: maplibregl.Marker | null = null;
+let userInteractedWithMap = false;
 
 const map = new maplibregl.Map({
   container: 'map',
@@ -206,6 +208,57 @@ if (attribEl) {
   const attribObs = new MutationObserver(keepCollapsed);
   attribObs.observe(attribEl, { attributes: true, attributeFilter: ['class', 'open'] });
 }
+
+map.on('dragstart', () => {
+  userInteractedWithMap = true;
+});
+map.on('zoomstart', (e) => {
+  if (e.originalEvent) userInteractedWithMap = true;
+});
+
+function autoCenterOnUserLocation() {
+  if (!('geolocation' in navigator)) return;
+  navigator.geolocation.getCurrentPosition(
+    (pos) => {
+      const { latitude: lat, longitude: lng } = pos.coords;
+      if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+      if (!userLocationMarker) {
+        const dot = document.createElement('div');
+        dot.className = 'user-loc-dot';
+        dot.title = 'Your location';
+        userLocationMarker = new maplibregl.Marker({ element: dot })
+          .setLngLat([lng, lat])
+          .addTo(map);
+      } else {
+        userLocationMarker.setLngLat([lng, lat]);
+      }
+
+      if (!userInteractedWithMap) {
+        map.flyTo({
+          center: [lng, lat],
+          zoom: 12.1,
+          pitch: 58,
+          bearing: -25,
+          duration: 1100,
+        });
+        const fc = aggregator.findForecastAtPoint(lng, lat);
+        if (fc && !fc.detailedLoaded) {
+          aggregator.ensureDetail(fc).then(() => {
+            scheduleTileRefresh();
+            updateZonesGeoJson();
+          });
+        }
+      }
+    },
+    () => {
+      // Keep default fallback view if permission is denied or GPS unavailable
+    },
+    { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 }
+  );
+}
+
+autoCenterOnUserLocation();
 
 function scheduleTileRefresh() {
   if (refreshTimer !== null) return;
