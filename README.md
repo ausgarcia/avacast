@@ -13,6 +13,7 @@
 </p>
 
 <p align="center">
+  <a href="https://ausgarcia.github.io/avycast/">Live Web App</a> ·
   <a href="https://github.com/ausgarcia/avycast/releases">Releases (Android APK)</a> ·
   <a href="https://github.com/ausgarcia/avycast/releases/tag/v1.1.5">Latest Release: v1.1.5</a>
 </p>
@@ -44,9 +45,9 @@
 
 ---
 
-## Features in Release (`v1.1.0`)
+## Features in Release (`v1.1.5`)
 
-Download the Android APK from the [`v1.1.0` release](https://github.com/ausgarcia/avycast/releases/tag/v1.1.0):
+Download the Android APK from the [`v1.1.5` release](https://github.com/ausgarcia/avycast/releases/tag/v1.1.5) or open the [live web app](https://ausgarcia.github.io/avycast/):
 
 - **Multi-Source Live Bulletins**: Aggregates live avalanche forecasts from Avalanche.org (NAC, USA), Avalanche Canada, SLF Switzerland, EAWS Austria & Northern Italy (Tyrol, Carinthia, South Tyrol, Trentino / Dolomites), and Norway Varsom (NVE), along with NAC Avalanche Warnings, Center Advisories, and Forecaster Mountain Weather discussions.
 - **Live Reported Avalanches Layer**: Independent toggle plotting recent geotagged avalanche observations from **CAIC Colorado** (`api.avalanche.state.co.us`), **Avalanche Canada MIN**, and **Norway Varsom Regobs** with clickable photo popups, size/trigger/aspect details, and nearby reports surfaced in the Slope Inspector.
