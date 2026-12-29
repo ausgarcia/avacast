@@ -1329,7 +1329,10 @@ function setRouteMarker(kind: 'start' | 'end', lngLat: [number, number]) {
 }
 
 // --- Click / Tap to Inspect Any Slope ---
+let inspectSeq = 0;
+
 async function inspectSlopeAt(lng: number, lat: number) {
+  const seq = ++inspectSeq;
   tapHintEl.classList.add('hidden');
 
   selectedMarker?.remove();
@@ -1341,7 +1344,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     .addTo(map);
 
   const terrain = await demCache.sampleAt(lng, lat, 12);
-  if (!terrain) return;
+  if (!terrain || seq !== inspectSeq) return;
 
   let fc = aggregator.findForecastAtPoint(lng, lat);
   if (fc && !fc.detailedLoaded) {
@@ -1374,7 +1377,16 @@ async function inspectSlopeAt(lng: number, lat: number) {
     nearbyAvalanches: findNearbyReportedAvalanches(lat, lng, reportedAvalanchesList),
   };
 
+  const closeInspector = () => {
+    inspectSeq++;
+    inspectorEl.classList.add('hidden');
+    selectedMarker?.remove();
+    selectedMarker = null;
+  };
+
   const openRouteFromHere = (rLng: number, rLat: number) => {
+    closeInspector();
+    sourcesPopover.classList.add('hidden');
     routeState.active = true;
     routeState.start = [rLng, rLat];
     routeState.end = null;
@@ -1386,11 +1398,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     refreshRouteUI();
   };
 
-  const closeInspector = () => {
-    inspectorEl.classList.add('hidden');
-    selectedMarker?.remove();
-    selectedMarker = null;
-  };
+  if (seq !== inspectSeq) return;
 
   renderInspectorPanel(
     inspectorEl,
@@ -1409,6 +1417,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     inspectRunoutAtPoint(lat, lng, fc),
     fc ? aggregator.getObservations(fc) : Promise.resolve([]),
   ]);
+  if (seq !== inspectSeq) return;
 
   const enrichedEval = evaluateSlopeWithAttribution(
     terrain.elevationM,
