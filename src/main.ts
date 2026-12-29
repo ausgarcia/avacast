@@ -179,6 +179,34 @@ const map = new maplibregl.Map({
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
 map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
+// MapLibre's compact AttributionControl auto-expands on initial load/styledata; keep it
+// collapsed until the user explicitly taps the info button.
+const attribEl = map.getContainer().querySelector('.maplibregl-ctrl-attrib');
+if (attribEl) {
+  let userToggledAttrib = false;
+  attribEl
+    .querySelector('.maplibregl-ctrl-attrib-button')
+    ?.addEventListener(
+      'click',
+      () => {
+        userToggledAttrib = true;
+      },
+      { capture: true }
+    );
+  const keepCollapsed = () => {
+    if (userToggledAttrib) return;
+    if (attribEl.classList.contains('maplibregl-compact-show')) {
+      attribEl.classList.remove('maplibregl-compact-show');
+    }
+    if (attribEl.hasAttribute('open')) {
+      attribEl.removeAttribute('open');
+    }
+  };
+  keepCollapsed();
+  const attribObs = new MutationObserver(keepCollapsed);
+  attribObs.observe(attribEl, { attributes: true, attributeFilter: ['class', 'open'] });
+}
+
 function scheduleTileRefresh() {
   if (refreshTimer !== null) return;
   refreshTimer = window.setTimeout(() => {

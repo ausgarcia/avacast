@@ -58,6 +58,7 @@ export class ArController {
   private minimapExpanded = false;
 
   private hasLiveOrientation = false;
+  private hasAbsoluteOrientation = false;
   private rawHeadingDeg = 0;
   private rawPitchDeg = 4;
   private headingOffsetDeg = 0;
@@ -364,44 +365,83 @@ export class ArController {
   }
 
   private handleOrientation = (ev: DeviceOrientationEvent) => {
-    if (!this.active) return;
+    if (!this.active || this.dragging) return;
     const webkitHeading = (ev as DeviceOrientationEvent & { webkitCompassHeading?: number })
       .webkitCompassHeading;
+    const isAbsolute =
+      ev.type === 'deviceorientationabsolute' ||
+      ev.absolute === true ||
+      (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading));
+
+    if (isAbsolute) {
+      this.hasAbsoluteOrientation = true;
+    } else if (this.hasAbsoluteOrientation) {
+      // Android fires both deviceorientationabsolute (true compass) and deviceorientation
+      // (relative gyro); ignore relative events once absolute compass events arrive.
+      return;
+    }
 
     let heading: number | null = null;
-    if (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading)) {
-      heading = webkitHeading;
-    } else if (typeof ev.alpha === 'number' && Number.isFinite(ev.alpha)) {
-      const screenAngle =
-        (window.screen?.orientation?.angle ??
-          (window as unknown as { orientation?: number }).orientation ??
-          0) ||
-        0;
-      heading = normalizeDeg(360 - ev.alpha + screenAngle);
+    let pitch: number | null = null;
+
+    if (
+      typeof ev.alpha === 'number' &&
+      Number.isFinite(ev.alpha) &&
+      typeof ev.beta === 'number' &&
+      Number.isFinite(ev.beta) &&
+      typeof ev.gamma === 'number' &&
+      Number.isFinite(ev.gamma)
+    ) {
+      // Project rear-camera forward axis (0, 0, -1) into ENU world frame via Z-X'-Y'' matrix
+      // to avoid Euler alpha gimbal-lock flips when holding the phone upright (beta ≈ 90°).
+      const deg2rad = Math.PI / 180;
+      const a = ev.alpha * deg2rad;
+      const b = ev.beta * deg2rad;
+      const g = ev.gamma * deg2rad;
+      const cA = Math.cos(a);
+      const sA = Math.sin(a);
+      const cB = Math.cos(b);
+      const sB = Math.sin(b);
+      const cG = Math.cos(g);
+      const sG = Math.sin(g);
+
+      const east = -cA * sG - sA * sB * cG;
+      const north = -sA * sG + cA * sB * cG;
+      const up = Math.max(-1, Math.min(1, -cB * cG));
+
+      if (Math.hypot(east, north) > 0.15) {
+        heading = normalizeDeg((Math.atan2(east, north) * 180) / Math.PI);
+      }
+      pitch = Math.max(-45, Math.min(55, (Math.asin(up) * 180) / Math.PI));
     }
 
-    let pitch: number | null = null;
-    if (typeof ev.beta === 'number' && Number.isFinite(ev.beta)) {
-      // Holding phone upright in portrait: beta ≈ 90° is level horizon (pitch = 0°)
-      const screenAngle = window.screen?.orientation?.angle ?? 0;
-      if (screenAngle === 90 || screenAngle === -90 || screenAngle === 270) {
-        const gamma = typeof ev.gamma === 'number' ? ev.gamma : 0;
-        pitch = Math.max(-45, Math.min(55, (screenAngle === 90 ? -gamma : gamma) - 90));
+    if (typeof webkitHeading === 'number' && Number.isFinite(webkitHeading)) {
+      heading = normalizeDeg(webkitHeading);
+    }
+
+    const wasLive = this.hasLiveOrientation;
+    if (heading !== null) {
+      if (!wasLive) {
+        this.rawHeadingDeg = heading;
+        this.hasLiveOrientation = true;
       } else {
-        pitch = Math.max(-45, Math.min(55, ev.beta - 90));
+        const diff = ((heading - this.rawHeadingDeg + 540) % 360) - 180;
+        if (Math.abs(diff) >= 0.45) {
+          const alpha = Math.abs(diff) > 10 ? 0.24 : 0.1;
+          this.rawHeadingDeg = lerpAngleDeg(this.rawHeadingDeg, heading, alpha);
+        }
       }
     }
-
-    if (heading !== null) {
-      this.rawHeadingDeg = this.hasLiveOrientation
-        ? lerpAngleDeg(this.rawHeadingDeg, heading, 0.22)
-        : heading;
-      this.hasLiveOrientation = true;
-    }
     if (pitch !== null) {
-      this.rawPitchDeg = this.hasLiveOrientation
-        ? this.rawPitchDeg + (pitch - this.rawPitchDeg) * 0.22
-        : pitch;
+      if (!wasLive) {
+        this.rawPitchDeg = pitch;
+      } else {
+        const pDiff = pitch - this.rawPitchDeg;
+        if (Math.abs(pDiff) >= 0.3) {
+          const pAlpha = Math.abs(pDiff) > 8 ? 0.24 : 0.12;
+          this.rawPitchDeg = this.rawPitchDeg + pDiff * pAlpha;
+        }
+      }
     }
   };
 
@@ -413,6 +453,7 @@ export class ArController {
     if (this.active) return;
     this.active = true;
     this.hasLiveOrientation = false;
+    this.hasAbsoluteOrientation = false;
     this.customMapOrigin = null;
     this.minimapExpanded = false;
     this.minimapWrapEl.classList.remove('expanded');

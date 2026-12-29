@@ -968,7 +968,7 @@ body,
   align-items: center;
   gap: 7px;
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(11, 15, 23, 0.84);
   border: 1px solid var(--border);
   font-size: 12px;
@@ -993,7 +993,7 @@ body,
 
 .ar-btn {
   padding: 7px 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: rgba(11, 15, 23, 0.84);
   color: #e2e8f0;
@@ -1014,7 +1014,7 @@ body,
   left: 50%;
   transform: translateX(-50%);
   padding: 5px 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(11, 15, 23, 0.72);
   border: 1px solid rgba(148, 163, 184, 0.22);
   font-size: 11px;
@@ -1048,7 +1048,7 @@ body,
   left: 50%;
   transform: translateX(-50%);
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 10px;
   background: rgba(11, 15, 23, 0.86);
   border: 1px solid var(--border);
   font-size: 11px;
@@ -1147,7 +1147,7 @@ body,
   color: #bae6fd;
   background: rgba(11, 15, 23, 0.76);
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: 6px;
   white-space: nowrap;
   pointer-events: none;
 }
