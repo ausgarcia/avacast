@@ -478,11 +478,20 @@ body,
   background: rgba(15, 23, 42, 0.8) !important;
   color: var(--muted) !important;
 }
+.maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+  margin-right: 13.5px;
+}
 .maplibregl-ctrl-attrib a {
   color: #cbd5e1 !important;
 }
 .maplibregl-ctrl-attrib-button {
   filter: invert(1);
+}
+.maplibregl-ctrl-attrib-button:focus,
+.maplibregl-ctrl-attrib-button:focus-visible,
+.maplibregl-ctrl-attrib-button:active {
+  outline: none !important;
+  box-shadow: none !important;
 }
 
 .dock-label {
@@ -987,8 +996,90 @@ body,
 
 .ar-top-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
   pointer-events: auto;
+}
+
+.ar-mode-switch {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 108px;
+  padding: 2px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: rgba(11, 15, 23, 0.86);
+  backdrop-filter: blur(10px);
+}
+
+.ar-mode-thumb {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  height: calc(100% - 4px);
+  border-radius: 7px;
+  background: rgba(56, 189, 248, 0.24);
+  border: 1px solid rgba(56, 189, 248, 0.55);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.ar-mode-switch.is-map .ar-mode-thumb {
+  transform: translateX(100%);
+}
+
+.ar-mode-opt {
+  position: relative;
+  z-index: 1;
+  border: none;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 0;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: color 0.16s ease;
+}
+
+.ar-mode-opt.active {
+  color: #f0f9ff;
+}
+
+.ar-mode-toast {
+  position: absolute;
+  top: calc(max(12px, env(safe-area-inset-top)) + 78px);
+  left: 12px;
+  right: 12px;
+  max-width: 388px;
+  margin: 0 auto;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.94);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.55);
+  font-size: 12px;
+  line-height: 1.38;
+  color: #e2e8f0;
+  text-align: center;
+  z-index: 15;
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.ar-mode-toast.for-map {
+  top: calc(max(12px, env(safe-area-inset-top)) + 84px);
+  left: 12px;
+  right: 134px;
+  max-width: none;
+  margin: 0;
+  text-align: left;
+}
+
+.ar-mode-toast strong {
+  color: #38bdf8;
 }
 
 .ar-btn {
@@ -1382,5 +1473,8 @@ body.search-focused .maplibregl-ctrl-bottom-right {
   }
   .maplibregl-ctrl-bottom-right .maplibregl-ctrl {
     margin-right: 0 !important;
+  }
+  .maplibregl-ctrl-bottom-right .maplibregl-ctrl-attrib.maplibregl-compact {
+    margin-right: 3.5px !important;
   }
 }

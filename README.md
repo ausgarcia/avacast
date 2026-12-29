@@ -14,7 +14,7 @@
 
 <p align="center">
   <a href="https://github.com/ausgarcia/avycast/releases">Releases (Android APK)</a> ·
-  <a href="https://github.com/ausgarcia/avycast/releases/tag/v1.1.1">Latest Release: v1.1.1</a>
+  <a href="https://github.com/ausgarcia/avycast/releases/tag/v1.1.2">Latest Release: v1.1.2</a>
 </p>
 
 ---

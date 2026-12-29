@@ -53,9 +53,12 @@ export class ArController {
 
   private useGps = true;
   private gpsCoords: { lat: number; lng: number } | null = null;
+  private gpsError: string | null = null;
   private customMapOrigin: { lat: number; lng: number } | null = null;
   private currentOrigin: { lat: number; lng: number } | null = null;
+  private refreshSeq = 0;
   private minimapExpanded = false;
+  private modeToastTimer: number | null = null;
 
   private hasLiveOrientation = false;
   private hasAbsoluteOrientation = false;
@@ -79,7 +82,8 @@ export class ArController {
   private hudHeadingEl!: HTMLElement;
   private hudTargetEl!: HTMLElement;
   private hudStatusEl!: HTMLElement;
-  private gpsToggleBtn!: HTMLButtonElement;
+  private modeSwitchEl!: HTMLElement;
+  private modeToastEl!: HTMLElement;
   private minimapWrapEl!: HTMLElement;
   private minimapCanvas!: HTMLCanvasElement;
   private minimapBaseCanvas: HTMLCanvasElement;
@@ -92,6 +96,7 @@ export class ArController {
 
   constructor(deps: ArControllerDeps) {
     this.deps = deps;
+    this.useGps = this.loadSavedMode();
     this.offscreen = document.createElement('canvas');
     this.offscreen.width = 260;
     this.offscreen.height = 150;
@@ -99,6 +104,50 @@ export class ArController {
     this.minimapBaseCanvas.width = 160;
     this.minimapBaseCanvas.height = 160;
     this.buildDom();
+  }
+
+  private loadSavedMode(): boolean {
+    try {
+      const saved = window.localStorage?.getItem('avycast_ar_mode');
+      if (saved === 'map') return false;
+      if (saved === 'gps') return true;
+    } catch {
+      // ignore storage errors
+    }
+    return true;
+  }
+
+  private saveMode(useGps: boolean) {
+    try {
+      window.localStorage?.setItem('avycast_ar_mode', useGps ? 'gps' : 'map');
+    } catch {
+      // ignore storage errors
+    }
+  }
+
+  private syncModeSwitchUi() {
+    this.modeSwitchEl.classList.toggle('is-map', !this.useGps);
+    this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
+      const isActive = (btn.dataset.locMode === 'gps') === this.useGps;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-pressed', String(isActive));
+    });
+  }
+
+  private showModeToast(useGps: boolean) {
+    if (this.modeToastTimer !== null) {
+      window.clearTimeout(this.modeToastTimer);
+      this.modeToastTimer = null;
+    }
+    this.modeToastEl.innerHTML = useGps
+      ? '<strong>GPS Mode</strong> — Look through your camera at the terrain around you.'
+      : '<strong>Map Mode</strong> — Preview remote terrain or inspect your route from any viewpoint.';
+    this.modeToastEl.classList.toggle('for-map', !useGps);
+    this.modeToastEl.classList.remove('hidden');
+    this.modeToastTimer = window.setTimeout(() => {
+      this.modeToastEl.classList.add('hidden');
+      this.modeToastTimer = null;
+    }, 4000);
   }
 
   private buildDom() {
@@ -112,12 +161,17 @@ export class ArController {
           <span id="ar-hud-heading">N · 000° · Pitch +4°</span>
         </div>
         <div class="ar-top-actions">
-          <button id="ar-gps-toggle" class="ar-btn" type="button" title="Switch between live GPS and current 3D map viewpoint">GPS</button>
+          <div id="ar-mode-toggle" class="ar-mode-switch" role="group" aria-label="AR location mode">
+            <div class="ar-mode-thumb" aria-hidden="true"></div>
+            <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
+            <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
+          </div>
           <button id="ar-exit-btn" class="ar-btn ar-exit" type="button">Exit AR</button>
         </div>
       </div>
 
       <div id="ar-hud-status" class="ar-status-banner">Initializing AR terrain &amp; sensors…</div>
+      <div id="ar-mode-toast" class="ar-mode-toast hidden" role="status"></div>
 
       <div id="ar-minimap-wrap" class="ar-minimap-wrap hidden" title="Tap to expand minimap &amp; move AR viewpoint">
         <div class="ar-minimap-head">
@@ -183,7 +237,8 @@ export class ArController {
     this.hudHeadingEl = this.deps.container.querySelector('#ar-hud-heading') as HTMLElement;
     this.hudTargetEl = this.deps.container.querySelector('#ar-hud-target') as HTMLElement;
     this.hudStatusEl = this.deps.container.querySelector('#ar-hud-status') as HTMLElement;
-    this.gpsToggleBtn = this.deps.container.querySelector('#ar-gps-toggle') as HTMLButtonElement;
+    this.modeSwitchEl = this.deps.container.querySelector('#ar-mode-toggle') as HTMLElement;
+    this.modeToastEl = this.deps.container.querySelector('#ar-mode-toast') as HTMLElement;
     this.minimapWrapEl = this.deps.container.querySelector('#ar-minimap-wrap') as HTMLElement;
     this.minimapCanvas = this.deps.container.querySelector('#ar-minimap') as HTMLCanvasElement;
     this.bottomHudEl = this.deps.container.querySelector('#ar-bottom-hud') as HTMLElement;
@@ -194,11 +249,32 @@ export class ArController {
       .querySelector('#ar-exit-btn')
       ?.addEventListener('click', () => this.stop());
 
-    this.gpsToggleBtn.addEventListener('click', () => {
-      this.useGps = !this.useGps;
-      this.gpsToggleBtn.textContent = this.useGps ? 'GPS' : 'Map View';
-      void this.refreshTerrainOrigin();
+    this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const nextGps = btn.dataset.locMode === 'gps';
+        if (nextGps === this.useGps) {
+          this.showModeToast(this.useGps);
+          return;
+        }
+        this.useGps = nextGps;
+        this.saveMode(this.useGps);
+        this.syncModeSwitchUi();
+        this.minimapExpanded = false;
+        this.minimapWrapEl.classList.remove('expanded');
+        this.showModeToast(this.useGps);
+        void this.refreshTerrainOrigin(true);
+      });
     });
+
+    this.modeToastEl.addEventListener('click', () => {
+      this.modeToastEl.classList.add('hidden');
+      if (this.modeToastTimer !== null) {
+        window.clearTimeout(this.modeToastTimer);
+        this.modeToastTimer = null;
+      }
+    });
+
+    this.syncModeSwitchUi();
 
     this.bottomMinimizeBtn.addEventListener('click', () => {
       this.bottomMinimized = !this.bottomMinimized;
@@ -452,11 +528,16 @@ export class ArController {
   public async start(): Promise<void> {
     if (this.active) return;
     this.active = true;
+    this.useGps = this.loadSavedMode();
+    this.syncModeSwitchUi();
     this.hasLiveOrientation = false;
     this.hasAbsoluteOrientation = false;
+    this.gpsError = null;
     this.customMapOrigin = null;
+    this.currentOrigin = null;
     this.minimapExpanded = false;
     this.minimapWrapEl.classList.remove('expanded');
+    this.modeToastEl.classList.add('hidden');
     const center = this.deps.getMapCenter();
     this.rawHeadingDeg = normalizeDeg(center.bearing);
     this.rawPitchDeg = 4;
@@ -465,30 +546,15 @@ export class ArController {
     this.resizeCanvas();
     window.addEventListener('resize', this.resizeCanvas);
 
-    // 1. Start rear camera (graceful fallback if unavailable on desktop)
-    this.setStatus('Starting rear camera & sensors…');
-    try {
-      if (navigator.mediaDevices?.getUserMedia) {
-        this.stream = await navigator.mediaDevices.getUserMedia({
-          video: {
-            facingMode: { ideal: 'environment' },
-            width: { ideal: 1280 },
-            height: { ideal: 720 },
-          },
-          audio: false,
-        });
-        this.videoEl.srcObject = this.stream;
-        await this.videoEl.play().catch(() => undefined);
-        this.videoEl.classList.remove('ar-video-fallback');
-      } else {
-        this.videoEl.classList.add('ar-video-fallback');
-      }
-    } catch {
-      this.videoEl.classList.add('ar-video-fallback');
-      this.setStatus('Camera unavailable — showing simulated AR terrain (drag to look around)');
-    }
+    // Start 60 FPS render loop immediately so camera & HUD respond right away
+    const loop = () => {
+      if (!this.active) return;
+      this.renderFrame();
+      this.rafId = requestAnimationFrame(loop);
+    };
+    this.rafId = requestAnimationFrame(loop);
 
-    // 2. Request compass / gyro orientation
+    // 1. Start orientation listeners immediately
     try {
       const doe = DeviceOrientationEvent as unknown as {
         requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -502,44 +568,74 @@ export class ArController {
     window.addEventListener('deviceorientationabsolute', this.handleOrientation as EventListener);
     window.addEventListener('deviceorientation', this.handleOrientation);
 
-    // 3. Start GPS watch (with immediate fallback to map center so AR renders right away)
+    // 2. Start rear camera in parallel (graceful fallback if unavailable on desktop)
+    const camPromise = (async () => {
+      try {
+        if (navigator.mediaDevices?.getUserMedia) {
+          this.stream = await navigator.mediaDevices.getUserMedia({
+            video: {
+              facingMode: { ideal: 'environment' },
+              width: { ideal: 1280 },
+              height: { ideal: 720 },
+            },
+            audio: false,
+          });
+          if (!this.active) {
+            this.stream.getTracks().forEach((t) => t.stop());
+            this.stream = null;
+            return;
+          }
+          this.videoEl.srcObject = this.stream;
+          await this.videoEl.play().catch(() => undefined);
+          this.videoEl.classList.remove('ar-video-fallback');
+        } else {
+          this.videoEl.classList.add('ar-video-fallback');
+        }
+      } catch {
+        this.videoEl.classList.add('ar-video-fallback');
+      }
+    })();
+
+    // 3. Start GPS watch without silently flipping the user's selected mode
     if (navigator.geolocation) {
       this.geoWatchId = navigator.geolocation.watchPosition(
         (pos) => {
+          const hadFix = this.gpsCoords !== null;
+          this.gpsError = null;
           this.gpsCoords = {
             lat: pos.coords.latitude,
             lng: pos.coords.longitude,
           };
           if (this.useGps) {
-            void this.refreshTerrainOrigin();
+            void this.refreshTerrainOrigin(!hadFix);
           }
         },
-        () => {
-          if (!this.gpsCoords) {
-            this.useGps = false;
-            this.gpsToggleBtn.textContent = 'Map View';
+        (err) => {
+          this.gpsError =
+            err?.code === 1
+              ? 'GPS permission denied — switch to Map mode to preview terrain'
+              : 'Waiting for GPS signal — or switch to Map mode';
+          if (this.useGps && !this.gpsCoords) {
+            this.setStatus(this.gpsError);
           }
         },
-        { enableHighAccuracy: true, maximumAge: 5000, timeout: 8000 }
+        { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
       );
     } else {
-      this.useGps = false;
-      this.gpsToggleBtn.textContent = 'Map View';
+      this.gpsError = 'GPS unavailable — switch to Map mode to preview terrain';
     }
 
-    // Immediately build terrain from current map center (or GPS if already known)
-    await this.refreshTerrainOrigin();
-
-    // Start 60 FPS render loop
-    const loop = () => {
-      if (!this.active) return;
-      this.renderFrame();
-      this.rafId = requestAnimationFrame(loop);
-    };
-    this.rafId = requestAnimationFrame(loop);
+    await camPromise;
+    if (!this.active) return;
+    await this.refreshTerrainOrigin(true);
   }
 
   private async refreshTerrainOrigin(force = false) {
+    if (this.useGps && !this.gpsCoords) {
+      this.setStatus(this.gpsError ?? 'Acquiring live GPS fix…');
+      return;
+    }
+
     const center = this.deps.getMapCenter();
     const target =
       this.useGps && this.gpsCoords
@@ -559,13 +655,14 @@ export class ArController {
       return;
     }
 
+    const seq = ++this.refreshSeq;
     this.currentOrigin = target;
-    const modeLabel = this.useGps && this.gpsCoords ? 'Live GPS' : 'Map Viewpoint';
+    const modeLabel = this.useGps ? 'Live GPS' : 'Map Mode';
     this.setStatus(`Loading 3D DEM terrain for ${modeLabel}…`);
 
     const fc = await this.deps.getForecastAt(target.lng, target.lat);
     const grid = await buildArTerrainGrid(target.lat, target.lng, fc);
-    if (!this.active) return;
+    if (!this.active || seq !== this.refreshSeq) return;
     this.grid = grid;
     this.stations = buildArStationPins(
       target.lat,
@@ -575,7 +672,7 @@ export class ArController {
 
     if (grid) {
       const zoneNote = fc ? `${fc.zoneName} (${fc.centerName})` : 'DEM Terrain Only';
-      const camNote = this.stream ? '' : ' · Drag to look around';
+      const camNote = this.useGps && this.stream ? '' : ' · Drag to look around';
       this.setStatus(`${modeLabel} · ${zoneNote}${camNote}`);
     } else {
       this.setStatus('Unable to load DEM tiles for this location');
@@ -620,15 +717,19 @@ export class ArController {
       pose.pitchDeg
     )}°`;
 
-    if (!this.grid) return;
     const ctx = this.canvasEl.getContext('2d');
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const isMapView = !(this.useGps && this.gpsCoords);
+    const isMapView = !this.useGps;
     const showMapBackdrop = isMapView || !this.stream;
     this.videoEl.style.opacity = showMapBackdrop ? '0' : '1';
     this.minimapWrapEl.classList.toggle('hidden', !isMapView);
+
+    if (!this.grid) {
+      ctx.clearRect(0, 0, this.canvasEl.width, this.canvasEl.height);
+      return;
+    }
 
     const route = this.deps.getPlannedRoute();
     this.hitBuffer = renderArTerrainFrame(
@@ -814,6 +915,10 @@ export class ArController {
     );
     window.removeEventListener('deviceorientation', this.handleOrientation);
     window.removeEventListener('resize', this.resizeCanvas);
+    if (this.modeToastTimer !== null) {
+      window.clearTimeout(this.modeToastTimer);
+      this.modeToastTimer = null;
+    }
     this.deps.container.classList.add('hidden');
     this.deps.onExit();
   }
