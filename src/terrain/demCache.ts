@@ -13,6 +13,27 @@ const MAX_CACHE_ENTRIES = 180;
 class DemTileCache {
   private cache = new Map<string, Float32Array>();
   private inflight = new Map<string, Promise<Float32Array | null>>();
+  private decodeCtx:
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null = null;
+
+  private getDecodeCtx():
+    | CanvasRenderingContext2D
+    | OffscreenCanvasRenderingContext2D
+    | null {
+    if (this.decodeCtx) return this.decodeCtx;
+    if (typeof OffscreenCanvas !== 'undefined') {
+      const oc = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
+      this.decodeCtx = oc.getContext('2d', { willReadFrequently: true });
+    } else if (typeof document !== 'undefined') {
+      const c = document.createElement('canvas');
+      c.width = TILE_SIZE;
+      c.height = TILE_SIZE;
+      this.decodeCtx = c.getContext('2d', { willReadFrequently: true });
+    }
+    return this.decodeCtx;
+  }
 
   public async getTile(
     z: number,
@@ -65,17 +86,7 @@ class DemTileCache {
       if (!res.ok) return null;
       const blob = await res.blob();
       const bitmap = await createImageBitmap(blob);
-
-      let ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-      if (typeof OffscreenCanvas !== 'undefined') {
-        const oc = new OffscreenCanvas(TILE_SIZE, TILE_SIZE);
-        ctx = oc.getContext('2d');
-      } else {
-        const c = document.createElement('canvas');
-        c.width = TILE_SIZE;
-        c.height = TILE_SIZE;
-        ctx = c.getContext('2d');
-      }
+      const ctx = this.getDecodeCtx();
       if (!ctx) return null;
 
       ctx.drawImage(bitmap, 0, 0, TILE_SIZE, TILE_SIZE);

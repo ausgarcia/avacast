@@ -76,7 +76,6 @@ let refreshTimer: number | null = null;
 // Independent direct-data layer visibility flags
 const layerVis = {
   slopeOverlay: true,
-  avyPathsOverlay: false,
   zoneFills: false,
   zoneOutlines: true,
   snotelStations: true,
@@ -184,7 +183,7 @@ function scheduleTileRefresh() {
     refreshTimer = null;
     tileVersion++;
     updateAvyTileSource();
-  }, 350);
+  }, 500);
 }
 
 registerAvyTileProtocol(aggregator, (fc: NormalizedForecast) => {
@@ -198,14 +197,10 @@ function avyTileUrl(): string {
   return `avy-tile://${overlayMode}/${tileVersion}/{z}/{x}/{y}`;
 }
 
-function avyPathsTileUrl(): string {
-  return `avy-tile://paths/${tileVersion}/{z}/{x}/{y}`;
-}
-
 function updateLegendBar() {
   const legendBar = document.getElementById('legend-bar');
   if (!legendBar) return;
-  if (overlayMode === 'paths' || layerVis.avyPathsOverlay) {
+  if (overlayMode === 'paths') {
     legendBar.innerHTML = `
       <div class="legend-gradient" style="background:linear-gradient(90deg, #06b6d4 0%, #06b6d4 33%, #a855f7 34%, #a855f7 66%, #e11d48 67%, #e11d48 100%)"></div>
       <div class="legend-labels">
@@ -235,13 +230,8 @@ function updateAvyTileSource() {
   if (src) {
     src.setTiles([avyTileUrl()]);
   }
-  const pathsSrc = map.getSource('avy-paths') as maplibregl.RasterTileSource | undefined;
-  if (pathsSrc) {
-    pathsSrc.setTiles([avyPathsTileUrl()]);
-  }
   const showZoneFills = overlayMode === 'zones' || layerVis.zoneFills;
   const showOverlay = overlayMode !== 'zones' && layerVis.slopeOverlay;
-  const showPathsExtra = overlayMode !== 'paths' && layerVis.avyPathsOverlay;
   if (map.getLayer('avy-zones-fill')) {
     map.setLayoutProperty(
       'avy-zones-fill',
@@ -263,14 +253,6 @@ function updateAvyTileSource() {
       showOverlay ? 'visible' : 'none'
     );
     map.setPaintProperty('avy-overlay-layer', 'raster-opacity', overlayOpacity);
-  }
-  if (map.getLayer('avy-paths-layer')) {
-    map.setLayoutProperty(
-      'avy-paths-layer',
-      'visibility',
-      showPathsExtra ? 'visible' : 'none'
-    );
-    map.setPaintProperty('avy-paths-layer', 'raster-opacity', Math.min(0.85, overlayOpacity));
   }
   if (map.getLayer('snotel-circles')) {
     map.setLayoutProperty(
@@ -382,7 +364,7 @@ map.on('load', () => {
     tiles: [avyTileUrl()],
     tileSize: 256,
     minzoom: 8,
-    maxzoom: 15,
+    maxzoom: 13,
   });
 
   map.addLayer({
@@ -391,25 +373,6 @@ map.on('load', () => {
     source: 'avy-overlay',
     paint: {
       'raster-opacity': overlayOpacity,
-      'raster-resampling': 'linear',
-    },
-  });
-
-  map.addSource('avy-paths', {
-    type: 'raster',
-    tiles: [avyPathsTileUrl()],
-    tileSize: 256,
-    minzoom: 8,
-    maxzoom: 15,
-  });
-
-  map.addLayer({
-    id: 'avy-paths-layer',
-    type: 'raster',
-    source: 'avy-paths',
-    layout: { visibility: 'none' },
-    paint: {
-      'raster-opacity': 0.72,
       'raster-resampling': 'linear',
     },
   });
@@ -757,14 +720,6 @@ function renderSourcesUI() {
       <span class="layer-toggle-left">
         <input type="checkbox" data-layer="slopeOverlay" ${layerVis.slopeOverlay ? 'checked' : ''} />
         <span><strong>Per-Slope Danger Gradient</strong><div style="font-size:10px;color:#94a3b8">Computed DEM × Aspect × Forecast drape</div></span>
-      </span>
-    </label>
-
-    <label class="layer-toggle">
-      <span class="layer-toggle-left">
-        <input type="checkbox" data-layer="avyPathsOverlay" ${layerVis.avyPathsOverlay ? 'checked' : ''} />
-        <span class="source-dot" style="background:#a855f7"></span>
-        <span><strong>Avalanche Paths &amp; Runouts</strong><div style="font-size:10px;color:#94a3b8">Start zones (≥30°), tracks &amp; α≥16° energy-line runouts</div></span>
       </span>
     </label>
 
