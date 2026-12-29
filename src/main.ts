@@ -740,7 +740,7 @@ function renderSourcesUI() {
     ? `Loading (${totalZones})…`
     : enabledCount < list.length
       ? `Layers (${visibleZones}/${totalZones})`
-      : `Layers · ${totalZones} Zones`;
+      : `Layers (${totalZones})`;
 
   sourcesPopover.innerHTML = `
     <div class="popover-head">
@@ -1029,7 +1029,8 @@ function schedulePlaceSearch(rawQuery: string) {
     geocodeTimer = null;
     const ac = new AbortController();
     geocodeAbort = ac;
-    const results = await searchPlaces(rawQuery, ac.signal);
+    const c = map.getCenter();
+    const results = await searchPlaces(rawQuery, ac.signal, { lat: c.lat, lng: c.lng });
     if (ac.signal.aborted) return;
     isGeocoding = false;
     latestPlaceQuery = q;
@@ -1040,7 +1041,17 @@ function schedulePlaceSearch(rawQuery: string) {
   }, 240);
 }
 
-searchInput.addEventListener('focus', () => renderSearchDropdown(searchInput.value));
+searchInput.addEventListener('focus', () => {
+  document.body.classList.add('search-focused');
+  renderSearchDropdown(searchInput.value);
+});
+searchInput.addEventListener('blur', () => {
+  window.setTimeout(() => {
+    if (document.activeElement !== searchInput) {
+      document.body.classList.remove('search-focused');
+    }
+  }, 150);
+});
 searchInput.addEventListener('input', () => schedulePlaceSearch(searchInput.value));
 searchInput.addEventListener('keydown', async (e) => {
   if (e.key !== 'Enter') return;
@@ -1074,7 +1085,8 @@ searchInput.addEventListener('keydown', async (e) => {
   // Run immediate geocode on Enter so typing "Silverton" + Enter always flies there
   isGeocoding = true;
   renderSearchDropdown(raw);
-  const results = await searchPlaces(raw);
+  const c = map.getCenter();
+  const results = await searchPlaces(raw, undefined, { lat: c.lat, lng: c.lng });
   isGeocoding = false;
   latestPlaceQuery = q;
   latestPlaceResults = results;

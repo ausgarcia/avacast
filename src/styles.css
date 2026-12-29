@@ -47,16 +47,16 @@ body,
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
 }
 
-/* Top Bar */
+/* Unified Top Header Card (A1: 3-Column Hairline Segmented + Integrated Search) */
 .top-bar {
   position: fixed;
   top: max(10px, env(safe-area-inset-top));
   left: 12px;
   right: 12px;
-  z-index: 20;
+  z-index: 25;
   display: flex;
-  align-items: center;
-  gap: 10px;
+  flex-direction: column;
+  align-items: flex-start;
   pointer-events: none;
 }
 
@@ -64,58 +64,97 @@ body,
   pointer-events: auto;
 }
 
-.brand {
+.unified-header {
+  width: 100%;
+  max-width: 480px;
+  padding: 0;
+  overflow: visible;
+}
+
+.upper-toolbar {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: var(--radius) var(--radius) 0 0;
+  overflow: hidden;
+}
+
+.seg-action {
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 8px 13px;
-  background: var(--panel);
-  backdrop-filter: blur(14px);
-  border: 1px solid var(--border);
-  border-radius: var(--radius);
+  justify-content: center;
+  gap: 6px;
+  padding: 10px 6px;
+  background: transparent;
+  border: none;
+  border-right: 1px solid rgba(148, 163, 184, 0.13);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.seg-action:last-child {
+  border-right: none;
+}
+
+.seg-action:hover {
+  background: rgba(148, 163, 184, 0.1);
+}
+
+.seg-action.route-btn.active {
+  background: rgba(56, 189, 248, 0.2);
+  color: #e0f2fe;
+}
+
+.seg-action.ar-launch-btn {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.08);
+}
+
+.seg-action.ar-launch-btn:hover,
+.seg-action.ar-launch-btn.active {
+  background: rgba(16, 185, 129, 0.24);
+  color: #ecfdf5;
+}
+
+.seg-ic {
+  width: 14px;
+  height: 14px;
   flex-shrink: 0;
-}
-
-.brand-icon {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  flex-shrink: 0;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
-}
-
-.brand-title {
-  font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  line-height: 1.1;
-}
-
-.brand-sub {
-  font-size: 10px;
-  color: var(--muted);
 }
 
 .search-wrap {
   position: relative;
-  flex: 1;
-  max-width: 420px;
+  width: 100%;
+  display: flex;
+  align-items: center;
+}
+
+.search-ic {
+  position: absolute;
+  left: 12px;
+  width: 14px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 1;
 }
 
 #zone-search {
   width: 100%;
-  padding: 10px 14px;
-  border-radius: var(--radius);
-  border: 1px solid var(--border);
-  background: var(--panel);
-  backdrop-filter: blur(14px);
+  padding: 9px 12px 9px 34px;
+  border-radius: 0 0 var(--radius) var(--radius);
+  border: none;
+  background: transparent;
   color: var(--text);
   font-size: 13px;
   outline: none;
 }
 
 #zone-search:focus {
-  border-color: var(--accent);
+  background: rgba(56, 189, 248, 0.06);
 }
 
 .search-results {
@@ -1059,18 +1098,30 @@ body,
   display: block;
 }
 
+/* Prevent bottom toolbar from overlapping search UI when keyboard / search is active */
+body.search-focused .control-dock,
+body.search-focused .maplibregl-ctrl-bottom-right {
+  opacity: 0;
+  pointer-events: none;
+  visibility: hidden;
+}
+
 /* Mobile responsiveness */
 @media (max-width: 720px) {
-  .brand-sub {
-    display: none;
-  }
   .top-bar {
-    flex-wrap: wrap;
+    left: 8px;
+    right: 8px;
   }
-  .search-wrap {
-    order: 3;
-    flex-basis: 100%;
+  .unified-header {
     max-width: none;
+  }
+  .seg-action {
+    padding: 10px 4px;
+    font-size: 11.5px;
+    gap: 5px;
+  }
+  .search-results {
+    max-height: 44vh;
   }
   .tap-hint {
     display: none;
@@ -1085,17 +1136,12 @@ body,
     background: var(--panel-solid);
   }
   .sources-popover {
-    top: calc(max(10px, env(safe-area-inset-top)) + 56px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 48px);
     left: 8px;
     right: 8px;
     width: auto;
     max-width: none;
-    max-height: calc(100vh - 215px);
-  }
-  .tools-dock {
-    top: calc(max(10px, env(safe-area-inset-top)) + 98px);
-    left: 8px;
-    padding: 5px 7px;
+    max-height: calc(100vh - 205px);
   }
   .control-dock {
     width: calc(100vw - 16px);
@@ -1103,11 +1149,11 @@ body,
     bottom: max(8px, env(safe-area-inset-bottom));
   }
   .route-panel {
-    top: calc(max(10px, env(safe-area-inset-top)) + 144px);
+    top: calc(max(10px, env(safe-area-inset-top)) + 98px);
     left: 8px;
     right: 8px;
     width: auto;
-    max-height: calc(100vh - 300px);
+    max-height: calc(100vh - 255px);
     overflow-y: auto;
   }
   .maplibregl-ctrl-bottom-right {

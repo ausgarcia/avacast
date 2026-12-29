@@ -570,29 +570,42 @@ describe('Avalanche path propagation & runout-aware routing', () => {
   });
 
   it('parses Photon geocoder results for mountain towns & peaks like Silverton', () => {
-    const places = parsePhotonFeatures([
-      {
-        geometry: { coordinates: [-107.6645, 37.8119] },
-        properties: {
-          name: 'Silverton',
-          county: 'San Juan County',
-          state: 'Colorado',
-          country: 'United States',
-          osm_key: 'place',
-          osm_value: 'town',
+    const places = parsePhotonFeatures(
+      [
+        {
+          geometry: { coordinates: [-104.9, 39.7] },
+          properties: {
+            name: 'Silverton Drive',
+            state: 'Colorado',
+            country: 'United States',
+            osm_key: 'highway',
+            osm_value: 'residential',
+          },
         },
-      },
-      {
-        geometry: { coordinates: [-107.715, 37.8356] },
-        properties: {
-          name: 'Anvil Mountain',
-          state: 'Colorado',
-          country: 'United States',
-          osm_key: 'natural',
-          osm_value: 'peak',
+        {
+          geometry: { coordinates: [-107.6645, 37.8119] },
+          properties: {
+            name: 'Silverton',
+            county: 'San Juan County',
+            state: 'Colorado',
+            country: 'United States',
+            osm_key: 'place',
+            osm_value: 'town',
+          },
         },
-      },
-    ]);
+        {
+          geometry: { coordinates: [-107.715, 37.8356] },
+          properties: {
+            name: 'Anvil Mountain',
+            state: 'Colorado',
+            country: 'United States',
+            osm_key: 'natural',
+            osm_value: 'peak',
+          },
+        },
+      ],
+      'Silverton'
+    );
     expect(places).toHaveLength(2);
     expect(places[0].name).toBe('Silverton');
     expect(places[0].kind).toBe('Town');

@@ -15,45 +15,39 @@
     <div id="app">
       <div id="map"></div>
 
-      <!-- Top Bar -->
+      <!-- Unified Top Header Card (A1: 3-Column Hairline Segmented Toolbar + Integrated Search) -->
       <header class="top-bar">
-        <div class="brand">
-          <img src="/icon.svg" alt="AvyCast" class="brand-icon" />
-          <div>
-            <div class="brand-title">AvyCast</div>
-            <div class="brand-sub">3D Per-Slope Avalanche Forecast</div>
+        <div class="unified-header glass-card">
+          <div class="upper-toolbar" role="toolbar" aria-label="AvyCast Tools &amp; Sources">
+            <button id="route-mode-btn" class="seg-action route-btn" type="button" title="Safe Uphill Route Planner">
+              <svg class="seg-ic" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" aria-hidden="true"><path d="M4 19l5-10 4 5 3-6 4 11"/></svg>
+              <span>Uphill</span>
+            </button>
+            <button id="ar-mode-btn" class="seg-action ar-launch-btn" type="button" title="Augmented Reality Camera Overlay">
+              <svg class="seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>AR View</span>
+            </button>
+            <button id="sources-btn" class="seg-action toolbar-sources-btn" type="button" title="Layers &amp; Data Sources">
+              <span id="sources-badge" class="status-dot loading"></span>
+              <span id="sources-text">Loading…</span>
+            </button>
+          </div>
+
+          <div class="search-wrap">
+            <svg class="search-ic" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="2.2" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input
+              id="zone-search"
+              type="search"
+              placeholder="Search town, peak, or forecast zone..."
+              autocomplete="off"
+            />
+            <div id="search-results" class="search-results hidden"></div>
           </div>
         </div>
-
-        <div class="search-wrap">
-          <input
-            id="zone-search"
-            type="search"
-            placeholder="Search town, peak, or zone (e.g. Silverton, Berthoud, Teton)..."
-            autocomplete="off"
-          />
-          <div id="search-results" class="search-results hidden"></div>
-        </div>
-
-        <button id="sources-btn" class="pill-btn" type="button" title="Data Sources">
-          <span id="sources-badge" class="status-dot loading"></span>
-          <span id="sources-text">Loading sources...</span>
-        </button>
       </header>
 
       <!-- Sources popover -->
       <div id="sources-popover" class="glass-card sources-popover hidden"></div>
-
-      <!-- Separate Field Tools Menu (distinct from 3D Overlay layers) -->
-      <nav class="tools-dock glass-card" aria-label="Field Tools">
-        <span class="tools-label">Tools</span>
-        <button id="route-mode-btn" class="tool-btn route-btn" type="button" title="Safe Uphill Route Planner">
-          Uphill Route
-        </button>
-        <button id="ar-mode-btn" class="tool-btn ar-launch-btn" type="button" title="Augmented Reality Camera Overlay">
-          AR View
-        </button>
-      </nav>
 
       <!-- Bottom-left 3D Layer Controls -->
       <aside class="control-dock glass-card">

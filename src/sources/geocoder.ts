@@ -58,10 +58,50 @@ function classifyPhotonKind(osmKey?: string, osmValue?: string, type?: string): 
   return { kind: 'Place', zoom: 11.8 };
 }
 
-export function parsePhotonFeatures(features: PhotonFeature[]): PlaceSearchResult[] {
+function scorePhotonFeature(f: PhotonFeature, queryLower: string): number {
+  const p = f.properties;
+  if (!p?.name) return -100;
+  const k = (p.osm_key || '').toLowerCase();
+  const v = (p.osm_value || p.type || '').toLowerCase();
+
+  // Deprioritize random residential streets/houses unless user explicitly searched a street
+  if (
+    (k === 'highway' && v !== 'mountain_pass') ||
+    k === 'building' ||
+    v === 'house' ||
+    v === 'street' ||
+    v === 'residential'
+  ) {
+    return -50;
+  }
+
+  let score = 0;
+  const nameL = p.name.toLowerCase();
+  if (nameL === queryLower) score += 40;
+  else if (nameL.startsWith(queryLower)) score += 20;
+
+  if (v === 'peak' || v === 'volcano' || v === 'mountain_pass' || v === 'saddle') score += 30;
+  else if (v === 'winter_sports' || v === 'skiing' || v === 'resort') score += 28;
+  else if (v === 'town' || v === 'city' || v === 'village') score += 26;
+  else if (k === 'place' || k === 'natural' || k === 'boundary') score += 15;
+
+  return score;
+}
+
+export function parsePhotonFeatures(
+  features: PhotonFeature[],
+  query = ''
+): PlaceSearchResult[] {
+  const qLower = query.trim().toLowerCase();
+  const ranked = [...features]
+    .map((f) => ({ f, score: scorePhotonFeature(f, qLower) }))
+    .filter((x) => x.score > -40)
+    .sort((a, b) => b.score - a.score);
+
+  const sourceList = ranked.length > 0 ? ranked.map((x) => x.f) : features;
   const seen = new Set<string>();
   const out: PlaceSearchResult[] = [];
-  for (const f of features) {
+  for (const f of sourceList) {
     const coords = f.geometry?.coordinates;
     const p = f.properties;
     if (!coords || coords.length < 2 || !p?.name) continue;
@@ -109,7 +149,8 @@ function parseOpenMeteoResults(items: OpenMeteoGeoItem[]): PlaceSearchResult[] {
 
 export async function searchPlaces(
   query: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bias?: { lat: number; lng: number }
 ): Promise<PlaceSearchResult[]> {
   const q = query.trim();
   if (q.length < 2) return [];
@@ -118,13 +159,17 @@ export async function searchPlaces(
   if (cached) return cached;
 
   try {
+    const biasParams =
+      bias && Number.isFinite(bias.lat) && Number.isFinite(bias.lng)
+        ? `&lat=${bias.lat.toFixed(3)}&lon=${bias.lng.toFixed(3)}`
+        : '';
     const res = await fetch(
-      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=8&lang=en`,
+      `https://photon.komoot.io/api/?q=${encodeURIComponent(q)}&limit=12&lang=en${biasParams}`,
       { signal }
     );
     if (res.ok) {
       const json = (await res.json()) as { features?: PhotonFeature[] };
-      const parsed = parsePhotonFeatures(json.features ?? []);
+      const parsed = parsePhotonFeatures(json.features ?? [], q);
       if (parsed.length > 0) {
         placeCache.set(key, parsed);
         return parsed;
