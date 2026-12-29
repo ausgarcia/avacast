@@ -9,8 +9,8 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ausgarcia/avycast/releases">Releases (Android APK Prereleases)</a> ·
-  <a href="https://github.com/ausgarcia/avycast/releases/tag/v0.6.1-alpha.1">Latest Prerelease: v0.6.1-alpha.1</a>
+  <a href="https://github.com/ausgarcia/avycast/releases">Releases (Android APK)</a> ·
+  <a href="https://github.com/ausgarcia/avycast/releases/tag/v1.0.0">Latest Release: v1.0.0</a>
 </p>
 
 ---
@@ -25,31 +25,28 @@
       <sub><b>Desktop</b> — 3D per-slope danger overlay, SNOTEL pins, and Slope Attribution Inspector</sub>
     </td>
     <td align="center" width="28%">
-      <img src="docs/screenshots/mobile.png" alt="AvyCast mobile 3D map view" width="100%" />
+      <img src="docs/screenshots/mobile.png" alt="AvyCast Android 3D avalanche paths and Tools menu" width="100%" />
       <br />
-      <sub><b>Mobile</b> — Responsive 3D map and overlay controls</sub>
+      <sub><b>Android</b> — 3D Avalanche Paths (α ≥ 16°), separate Tools bar, and overlay controls</sub>
     </td>
   </tr>
 </table>
 
 ---
 
-## Features in Release
+## Features in Release (`v1.0.0`)
 
-*No stable release yet — AvyCast is currently prerelease-only. See the prerelease features below and download the latest Android APK from [Releases](https://github.com/ausgarcia/avycast/releases).*
-
-## Features in Prerelease (`v0.6.1-alpha.1`)
-
-All work currently on `main` is included in [`v0.6.1-alpha.1`](https://github.com/ausgarcia/avycast/releases/tag/v0.6.1-alpha.1):
+Download the Android APK from the [`v1.0.0` release](https://github.com/ausgarcia/avycast/releases/tag/v1.0.0):
 
 - **Multi-Source Live Bulletins**: Aggregates live avalanche forecasts from Avalanche.org (NAC, USA), Avalanche Canada, SLF Switzerland, EAWS Austria & Northern Italy (Tyrol, Carinthia, South Tyrol, Trentino / Dolomites), and Norway Varsom (NVE), along with NAC Avalanche Warnings, Center Advisories, and Forecaster Mountain Weather discussions.
-- **3D Per-Slope Danger & Avalanche Paths**: Interactive 3D MapLibre GL terrain (`1.3×` exaggeration) with DEM-computed per-slope danger gradients, an **Avalanche Paths & Runouts** layer (`>= 30°` crimson starting zones, purple tracks/gullies, and cyan `α >= 18°` runout fans), plus **Slope °**, **Aspect**, and **Zones** overlays.
-- **Direct-Data Layers & Weather Telemetry**: Independent layer toggles and per-source checkboxes/Solo controls in the Layers & Sources panel, clickable USDA NRCS SNOTEL station pins (Western US snowpack depth, SWE, and temperature), clickable Avy / Snowobs mountain weather stations across 15 US avalanche centers, and Open-Meteo slope weather.
+- **3D Per-Slope Danger & Energy-Line Avalanche Paths**: Interactive 3D MapLibre GL terrain (`1.3×` exaggeration) with DEM-computed per-slope danger gradients, an **Avalanche Paths & Runouts** layer (`≥ 30°` crimson starting zones, purple tracks/gullies, and cyan `α ≥ 16°` energy-line runout fans with flat-valley glide and a 28-cell neighbor-tile halo), plus **Slope °**, **Aspect**, and **Zones** overlays.
+- **Direct-Data Layers & Weather Telemetry**: Independent layer toggles and per-source checkboxes/Solo controls in the `Layers & Sources` panel, clickable USDA NRCS SNOTEL station pins (Western US snowpack depth, SWE, and temperature), clickable Avy / Snowobs mountain weather stations across 15 US avalanche centers, and Open-Meteo slope weather.
 - **Slope Attribution Inspector**: Tap any mountain slope to view its computed danger score, slope angle, aspect, elevation, terrain multiplier, active avalanche problems with aspect-elevation roses, Overhead & Avalanche Path Exposure, nearest SNOTEL and Snowobs telemetry, and direct links to the official bulletin.
-- **Runout-Aware Safe Uphill Routing**: A* uphill route planner with configurable danger weighting that routes around high-danger slopes as well as overhead release zones and modeled runout paths, paired with an elevation/danger route profile.
-- **Augmented Reality (AR) Camera View**: Live rear-camera overlay projecting DEM-raymarched per-slope danger or avalanche paths (`Drape: Danger / Avy Paths / OFF`), skyline ridge trace, terrain-occluded 3D planned routes, and de-overlapped Snowobs station callouts. Supports tap-to-inspect crosshair, GPS + compass/gyro fusion with an Align Horizon (`±60°`) slider, and drag-to-aim preview fallback.
+- **Dedicated Field Tools (`Uphill Route` & `AR View`)**: Separate `Tools` menu keeping active tools distinct from map overlay layers:
+  - **Runout-Aware Safe Uphill Routing**: A* uphill route planner with configurable danger weighting that routes around high-danger slopes as well as overhead release zones and modeled runout paths, paired with an elevation/danger route profile.
+  - **Augmented Reality (AR) Camera View**: Live rear-camera overlay projecting DEM-raymarched per-slope danger or avalanche paths (`Drape: Danger / Avy Paths / OFF`), skyline ridge trace, terrain-occluded 3D planned routes, and de-overlapped Snowobs station callouts. Supports tap-to-inspect crosshair, GPS + compass/gyro fusion with an Align Horizon (`±60°`) slider, and drag-to-aim preview fallback.
 - **Zone Search & 3D Presets**: Instant search across forecast zones plus 9 built-in 3D presets (Berthoud Pass, Teton Pass, Little Cottonwood / Wasatch, Mt. Baker, Rogers Pass, Zermatt, Stubai / Tyrol, Sella / Dolomites, and Lyngen Alps).
-- **Android App Packaging**: Built with Capacitor (`com.ausgarcia.avycast`) with camera/location permissions and adaptive/legacy launcher icons.
+- **Android App Packaging**: Built with Capacitor (`com.ausgarcia.avycast`) with camera/location permissions, adaptive/legacy launcher icons, and Android 14 layout verification.
 
 ---
 
