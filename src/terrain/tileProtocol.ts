@@ -132,47 +132,92 @@ export function registerAvyTileProtocol(
     }
 
     // Special path-propagation pass for Avalanche Paths & Runouts overlay
+    // Includes a 28-cell neighbor-tile halo so long valley runouts never clip at tile edges
     if (mode === 'paths') {
-      const GRID = 128; // 2px step per tile -> ~3ms topological runout propagation
+      const GRID = 128;
+      const PAD = 28;
+      const PADDED = GRID + PAD * 2;
       const stepPx = TILE_SIZE / GRID;
-      const gElev = new Float32Array(GRID * GRID);
-      const gSlope = new Float32Array(GRID * GRID);
-      const gDanger = new Float32Array(GRID * GRID);
       const gridCellM = (cellM * stepPx) / subScale;
 
-      for (let gy = 0; gy < GRID; gy++) {
-        const py = gy * stepPx;
-        const demPy = Math.min(TILE_SIZE - 1, Math.floor(subOffY + py / subScale));
-        const cy = Math.min(COARSE - 1, Math.floor((py / TILE_SIZE) * COARSE));
-        for (let gx = 0; gx < GRID; gx++) {
-          const px = gx * stepPx;
-          const demPx = Math.min(TILE_SIZE - 1, Math.floor(subOffX + px / subScale));
-          const { elevationM, slopeDeg, aspectDeg } = computeSlopeAndAspect(
-            elev,
-            TILE_SIZE,
-            TILE_SIZE,
-            demPx,
-            demPy,
-            cellM
+      // Fetch 3x3 DEM tile neighborhood (already cached in demCache for adjacent map tiles)
+      const neighborTiles = new Map<string, Float32Array>();
+      neighborTiles.set('0,0', elev);
+      const maxTileCoord = (1 << demZ) - 1;
+      const fetches: Promise<void>[] = [];
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if (dx === 0 && dy === 0) continue;
+          const ntx = demX + dx;
+          const nty = demY + dy;
+          if (ntx < 0 || ntx > maxTileCoord || nty < 0 || nty > maxTileCoord) continue;
+          fetches.push(
+            demCache.getTile(demZ, ntx, nty).then((g) => {
+              if (g) neighborTiles.set(`${dx},${dy}`, g);
+            })
           );
-          const gi = gy * GRID + gx;
-          gElev[gi] = elevationM;
+        }
+      }
+      await Promise.all(fetches);
+
+      const sampleDem = (pxF: number, pyF: number): number => {
+        const tdx = Math.floor(pxF / TILE_SIZE);
+        const tdy = Math.floor(pyF / TILE_SIZE);
+        const tile = neighborTiles.get(`${tdx},${tdy}`);
+        if (tile) {
+          const lx = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor(pxF - tdx * TILE_SIZE)));
+          const ly = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor(pyF - tdy * TILE_SIZE)));
+          return tile[ly * TILE_SIZE + lx];
+        }
+        const cx = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor(pxF)));
+        const cy = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor(pyF)));
+        return elev[cy * TILE_SIZE + cx];
+      };
+
+      const gElev = new Float32Array(PADDED * PADDED);
+      for (let gy = 0; gy < PADDED; gy++) {
+        const py = (gy - PAD) * stepPx;
+        const demPy = subOffY + py / subScale;
+        for (let gx = 0; gx < PADDED; gx++) {
+          const px = (gx - PAD) * stepPx;
+          const demPx = subOffX + px / subScale;
+          gElev[gy * PADDED + gx] = sampleDem(demPx, demPy);
+        }
+      }
+
+      const gSlope = new Float32Array(PADDED * PADDED);
+      const gDanger = new Float32Array(PADDED * PADDED);
+      for (let gy = 0; gy < PADDED; gy++) {
+        const py = (gy - PAD) * stepPx;
+        const cy = Math.min(COARSE - 1, Math.max(0, Math.floor((py / TILE_SIZE) * COARSE)));
+        for (let gx = 0; gx < PADDED; gx++) {
+          const px = (gx - PAD) * stepPx;
+          const { elevationM, slopeDeg, aspectDeg } = computeSlopeAndAspect(
+            gElev,
+            PADDED,
+            PADDED,
+            gx,
+            gy,
+            gridCellM
+          );
+          const gi = gy * PADDED + gx;
           gSlope[gi] = slopeDeg;
           let fc: NormalizedForecast | null = singleForecast;
           if (!fc && coarseFc.length > 0) {
-            const cx = Math.min(COARSE - 1, Math.floor((px / TILE_SIZE) * COARSE));
+            const cx = Math.min(COARSE - 1, Math.max(0, Math.floor((px / TILE_SIZE) * COARSE)));
             fc = coarseFc[cy * COARSE + cx];
           }
           gDanger[gi] = evaluateSlopeDangerFast(elevationM, slopeDeg, aspectDeg, fc).dangerScore;
         }
       }
 
-      const paths = computeAvalanchePathsGrid(GRID, GRID, gridCellM, gElev, gSlope, gDanger);
+      const paths = computeAvalanchePathsGrid(PADDED, PADDED, gridCellM, gElev, gSlope, gDanger);
       const tmp = new Uint8ClampedArray(4);
       for (let gy = 0; gy < GRID; gy++) {
         const py0 = gy * stepPx;
+        const pgy = gy + PAD;
         for (let gx = 0; gx < GRID; gx++) {
-          const gi = gy * GRID + gx;
+          const gi = pgy * PADDED + (gx + PAD);
           writeAvalanchePathPixel(tmp, 0, paths.zoneClass[gi], paths.exposure[gi]);
           if (tmp[3] === 0) continue;
           const px0 = gx * stepPx;

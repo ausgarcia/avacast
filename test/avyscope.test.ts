@@ -432,8 +432,40 @@ describe('Avalanche path propagation & runout-aware routing', () => {
     expect(paths.zoneClass[9 * w + 12]).toBe(1);
     expect(paths.alphaDeg[9 * w + 12]).toBeGreaterThanOrEqual(18);
     expect(paths.overheadDropM[9 * w + 12]).toBeGreaterThan(50);
-    // Far valley floor (y=24) has alpha < 18 deg -> safe (0)
+    // Far valley floor (y=24) has alpha < 16 deg -> safe (0)
     expect(paths.zoneClass[24 * w + 12]).toBe(0);
+  });
+
+  it('glides across a completely flat 0 deg valley floor until kinetic energy / alpha=16 deg runs out', () => {
+    // 25x50 grid, 25m cells: rows 0..15 drop 38 deg (~300m vertical), rows 16..49 completely flat 0 deg valley floor
+    const w = 25;
+    const h = 50;
+    const cellM = 25;
+    const elev = new Float32Array(w * h);
+    const slope = new Float32Array(w * h);
+    const danger = new Float32Array(w * h);
+
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const idx = y * w + x;
+        if (y <= 15) {
+          elev[idx] = 3000 - y * 20; // 300m drop over 375m (~38.7 deg)
+          slope[idx] = 38.7;
+          danger[idx] = 3.5;
+        } else {
+          elev[idx] = 2700; // Completely flat 0 deg meadow
+          slope[idx] = 0;
+          danger[idx] = 0;
+        }
+      }
+    }
+
+    const paths = computeAvalanchePathsGrid(w, h, cellM, elev, slope, danger);
+    // Should glide at least 250m (10 cells) across the completely flat 0 deg valley floor!
+    expect(paths.zoneClass[25 * w + 12]).toBe(1);
+    expect(paths.exposure[25 * w + 12]).toBeGreaterThan(0.2);
+    // Should stop well before the far end of the valley (y=49 -> ~1225m -> alpha ~13.7 deg < 16 deg)
+    expect(paths.zoneClass[49 * w + 12]).toBe(0);
   });
 
   it('routes around a flat valley floor that lies in an overhead avalanche runout zone', () => {

@@ -104,6 +104,7 @@ let endMarker: maplibregl.Marker | null = null;
 
 const map = new maplibregl.Map({
   container: 'map',
+  attributionControl: false,
   center: [-105.777, 39.798], // Berthoud Pass, CO
   zoom: 12.1,
   pitch: 58,
@@ -167,6 +168,7 @@ const map = new maplibregl.Map({
 });
 
 map.addControl(new maplibregl.NavigationControl({ visualizePitch: true }), 'bottom-right');
+map.addControl(new maplibregl.AttributionControl({ compact: true }), 'bottom-right');
 
 function scheduleTileRefresh() {
   if (refreshTimer !== null) return;
@@ -199,7 +201,7 @@ function updateLegendBar() {
     legendBar.innerHTML = `
       <div class="legend-gradient" style="background:linear-gradient(90deg, #06b6d4 0%, #06b6d4 33%, #a855f7 34%, #a855f7 66%, #e11d48 67%, #e11d48 100%)"></div>
       <div class="legend-labels">
-        <span style="color:#22d3ee">Runout α≥18°</span>
+        <span style="color:#22d3ee">Runout α≥16°</span>
         <span style="color:#c084fc">Track / Gully</span>
         <span style="color:#fb7185">Start ≥30°</span>
       </div>
@@ -644,7 +646,7 @@ function renderSourcesUI() {
       <span class="layer-toggle-left">
         <input type="checkbox" data-layer="avyPathsOverlay" ${layerVis.avyPathsOverlay ? 'checked' : ''} />
         <span class="source-dot" style="background:#a855f7"></span>
-        <span><strong>Avalanche Paths &amp; Runouts</strong><div style="font-size:10px;color:#94a3b8">Start zones (≥30°), tracks &amp; α≥18° runouts</div></span>
+        <span><strong>Avalanche Paths &amp; Runouts</strong><div style="font-size:10px;color:#94a3b8">Start zones (≥30°), tracks &amp; α≥16° energy-line runouts</div></span>
       </span>
     </label>
 

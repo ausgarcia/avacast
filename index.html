@@ -44,7 +44,18 @@
       <!-- Sources popover -->
       <div id="sources-popover" class="glass-card sources-popover hidden"></div>
 
-      <!-- Bottom-left Controls -->
+      <!-- Separate Field Tools Menu (distinct from 3D Overlay layers) -->
+      <nav class="tools-dock glass-card" aria-label="Field Tools">
+        <span class="tools-label">Tools</span>
+        <button id="route-mode-btn" class="tool-btn route-btn" type="button" title="Safe Uphill Route Planner">
+          Uphill Route
+        </button>
+        <button id="ar-mode-btn" class="tool-btn ar-launch-btn" type="button" title="Augmented Reality Camera Overlay">
+          AR View
+        </button>
+      </nav>
+
+      <!-- Bottom-left 3D Layer Controls -->
       <aside class="control-dock glass-card">
         <div class="dock-section">
           <div class="dock-label">3D Overlay</div>
@@ -64,12 +75,6 @@
           </label>
           <button id="terrain-3d-btn" class="mini-btn active" type="button" title="Toggle 3D Terrain">
             3D: 1.3×
-          </button>
-          <button id="route-mode-btn" class="mini-btn route-btn" type="button" title="Safe Uphill Route Planner">
-            Uphill Route
-          </button>
-          <button id="ar-mode-btn" class="mini-btn ar-launch-btn" type="button" title="Augmented Reality Camera Overlay">
-            AR View
           </button>
         </div>
 

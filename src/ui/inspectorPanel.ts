@@ -20,7 +20,7 @@ function renderRunoutBlock(runout: RunoutExposure | null): string {
   const meta: Record<RunoutExposure['zone'], { label: string; color: string; bg: string }> = {
     release: { label: 'Starting Zone (≥30°)', color: '#fb7185', bg: 'rgba(225,29,72,0.16)' },
     track: { label: 'Avalanche Track / Gully', color: '#c084fc', bg: 'rgba(168,85,247,0.16)' },
-    runout: { label: 'Runout Zone (α≥18°)', color: '#22d3ee', bg: 'rgba(6,182,212,0.16)' },
+    runout: { label: 'Runout Zone (α≥16°)', color: '#22d3ee', bg: 'rgba(6,182,212,0.16)' },
     none: { label: 'Outside Modeled Paths', color: '#94a3b8', bg: 'rgba(148,163,184,0.12)' },
   };
   const m = meta[runout.zone];
