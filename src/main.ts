@@ -1305,6 +1305,10 @@ routeModeBtn.addEventListener('click', () => {
   if (routeState.active) {
     sourcesPopover.classList.add('hidden');
     searchResults.classList.add('hidden');
+    inspectSeq++;
+    inspectorEl.classList.add('hidden');
+    selectedMarker?.remove();
+    selectedMarker = null;
   }
   tapHintEl.classList.add('hidden');
   refreshRouteUI();
