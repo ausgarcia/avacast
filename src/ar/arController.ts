@@ -75,6 +75,10 @@ export class ArController {
   private clinoLockedAspect: string | null = null;
   private rawBetaDeg = 90;
   private rawGammaDeg = 0;
+  private hasGravity = false;
+  private gravX = 0;
+  private gravY = 9.81;
+  private gravZ = 0;
   private lastDemSlopeDeg: number | null = null;
   private gpsCoords: { lat: number; lng: number } | null = null;
   private gpsError: string | null = null;
@@ -127,12 +131,14 @@ export class ArController {
   private arLegendEl!: HTMLElement;
   private crosshairEl!: HTMLElement;
   private clinoStageEl!: HTMLElement;
+  private clinoHorizEl!: HTMLElement;
   private clinoLineEl!: HTMLElement;
   private clinoReadoutEl!: HTMLElement;
   private clinoDegEl!: HTMLElement;
   private clinoBandEl!: HTMLElement;
   private clinoMetaEl!: HTMLElement;
   private clinoDockEl!: HTMLElement;
+  private clinoGuideEl!: HTMLElement;
   private clinoHoldBtn!: HTMLButtonElement;
   private arOverlayBodyEl!: HTMLElement;
   private arBottomHeadTitleEl!: HTMLElement;
@@ -263,7 +269,7 @@ export class ArController {
 
       <div id="ar-clino-stage" class="ar-clino-stage hidden">
         <div class="ar-clino-ring">
-          <div class="ar-clino-horiz"></div>
+          <div id="ar-clino-horiz" class="ar-clino-horiz"></div>
           <div id="ar-clino-line" class="ar-clino-line"></div>
           <div id="ar-clino-readout" class="ar-clino-readout band-low">
             <div id="ar-clino-deg" class="ar-clino-deg">0°</div>
@@ -284,6 +290,7 @@ export class ArController {
             <button type="button" data-clino-mode="edge">Phone Edge</button>
             <button type="button" data-clino-mode="flat">Lay on Skis</button>
           </div>
+          <div id="ar-clino-guide" class="ar-clino-guide">Aim at a slope's side profile and tilt phone sideways to align the blue line with the slope.</div>
           <div class="ar-clino-actions">
             <button id="ar-clino-hold-btn" class="ar-clino-hold-btn" type="button">Hold / Lock Angle</button>
             <button id="ar-clino-cal-btn" class="ar-clino-cal-btn" type="button">Zero Cal</button>
@@ -340,12 +347,14 @@ export class ArController {
     this.arLegendEl = this.deps.container.querySelector('#ar-legend-bar') as HTMLElement;
     this.crosshairEl = this.deps.container.querySelector('#ar-crosshair') as HTMLElement;
     this.clinoStageEl = this.deps.container.querySelector('#ar-clino-stage') as HTMLElement;
+    this.clinoHorizEl = this.deps.container.querySelector('#ar-clino-horiz') as HTMLElement;
     this.clinoLineEl = this.deps.container.querySelector('#ar-clino-line') as HTMLElement;
     this.clinoReadoutEl = this.deps.container.querySelector('#ar-clino-readout') as HTMLElement;
     this.clinoDegEl = this.deps.container.querySelector('#ar-clino-deg') as HTMLElement;
     this.clinoBandEl = this.deps.container.querySelector('#ar-clino-band') as HTMLElement;
     this.clinoMetaEl = this.deps.container.querySelector('#ar-clino-meta') as HTMLElement;
     this.clinoDockEl = this.deps.container.querySelector('#ar-clino-dock') as HTMLElement;
+    this.clinoGuideEl = this.deps.container.querySelector('#ar-clino-guide') as HTMLElement;
     this.clinoHoldBtn = this.deps.container.querySelector('#ar-clino-hold-btn') as HTMLButtonElement;
     this.arOverlayBodyEl = this.deps.container.querySelector('#ar-overlay-body') as HTMLElement;
     this.arBottomHeadTitleEl = this.deps.container.querySelector('#ar-bottom-head-title') as HTMLElement;
@@ -388,6 +397,7 @@ export class ArController {
           this.deps.container
             .querySelectorAll('#ar-clino-modes button')
             .forEach((b) => b.classList.toggle('active', b === btn));
+          this.updateClinoGuide();
         });
       });
 
@@ -816,6 +826,17 @@ export class ArController {
     }
     window.addEventListener('deviceorientationabsolute', this.handleOrientation as EventListener);
     window.addEventListener('deviceorientation', this.handleOrientation);
+    try {
+      const dme = window.DeviceMotionEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (typeof dme?.requestPermission === 'function') {
+        await dme.requestPermission().catch(() => 'denied');
+      }
+    } catch {
+      // ignore
+    }
+    window.addEventListener('devicemotion', this.handleMotion);
 
     // 2. Start rear camera in parallel (graceful fallback if unavailable on desktop)
     const camPromise = (async () => {
@@ -990,7 +1011,16 @@ export class ArController {
       const aspLabel = this.clinoLockedAspect ?? `${cardinal} ${hStr}°`;
       const demNote = this.lastDemSlopeDeg !== null ? ` · DEM ${Math.round(this.lastDemSlopeDeg)}°` : '';
       this.clinoMetaEl.textContent = `Aspect ${aspLabel}${demNote}`;
-      this.clinoLineEl.style.transform = `rotate(${-deg.toFixed(1)}deg)`;
+      if (this.clinoSubMode === 'sight') {
+        // Keep cyan sight bar fixed across the phone screen so you tilt sideways to match the slope;
+        // counter-rotate the dashed horizon line so it stays level with the real-world horizon.
+        const signedRoll = this.computeCameraSightSignedRollDeg();
+        this.clinoLineEl.style.transform = 'rotate(0deg)';
+        this.clinoHorizEl.style.transform = `rotate(${(-signedRoll).toFixed(1)}deg)`;
+      } else {
+        this.clinoHorizEl.style.transform = 'rotate(0deg)';
+        this.clinoLineEl.style.transform = `rotate(${-deg.toFixed(1)}deg)`;
+      }
       return;
     }
 
@@ -1295,6 +1325,7 @@ export class ArController {
       this.handleOrientation as EventListener
     );
     window.removeEventListener('deviceorientation', this.handleOrientation);
+    window.removeEventListener('devicemotion', this.handleMotion);
     window.removeEventListener('resize', this.resizeCanvas);
     if (this.modeToastTimer !== null) {
       window.clearTimeout(this.modeToastTimer);
@@ -1304,15 +1335,72 @@ export class ArController {
     this.deps.onExit();
   }
 
+  private handleMotion = (ev: DeviceMotionEvent) => {
+    if (!this.active) return;
+    const acc = ev.accelerationIncludingGravity;
+    if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+    if (!Number.isFinite(acc.x) || !Number.isFinite(acc.y) || !Number.isFinite(acc.z)) return;
+    const mag = Math.hypot(acc.x, acc.y, acc.z);
+    if (mag < 2) return;
+    if (!this.hasGravity) {
+      this.gravX = acc.x;
+      this.gravY = acc.y;
+      this.gravZ = acc.z;
+      this.hasGravity = true;
+    } else {
+      const a = 0.22;
+      this.gravX = this.gravX + (acc.x - this.gravX) * a;
+      this.gravY = this.gravY + (acc.y - this.gravY) * a;
+      this.gravZ = this.gravZ + (acc.z - this.gravZ) * a;
+    }
+  };
+
+  private updateClinoGuide() {
+    if (!this.clinoGuideEl) return;
+    if (this.clinoSubMode === 'sight') {
+      this.clinoGuideEl.textContent =
+        "Aim at a slope's side profile and tilt phone sideways to align the blue line with the slope.";
+    } else if (this.clinoSubMode === 'edge') {
+      this.clinoGuideEl.textContent =
+        "Sight along the phone's long edge straight up/down the fall line (or rest the edge on a ski pole).";
+    } else {
+      this.clinoGuideEl.textContent =
+        'Lay phone flat on your ski or snowpack — measures true slope steepness in any orientation.';
+    }
+  }
+
+  private computeCameraSightSignedRollDeg(): number {
+    if (this.hasGravity) {
+      const deg = (Math.atan2(this.gravX, this.gravY) * 180) / Math.PI;
+      // Fold to [-90, 90] so tilting left or right measures angle from upright
+      if (deg > 90) return deg - 180;
+      if (deg < -90) return deg + 180;
+      return deg;
+    }
+    return this.rawPitchDeg;
+  }
+
   private computeUncalibratedClinoDeg(): number {
-    if (this.clinoSubMode === 'flat') {
-      if (this.hasLiveOrientation) {
-        const bRad = (this.rawBetaDeg * Math.PI) / 180;
-        const gRad = (this.rawGammaDeg * Math.PI) / 180;
-        const cosTilt = Math.min(1, Math.max(0, Math.abs(Math.cos(bRad) * Math.cos(gRad))));
-        return (Math.acos(cosTilt) * 180) / Math.PI;
+    if (this.hasGravity) {
+      const mag = Math.hypot(this.gravX, this.gravY, this.gravZ);
+      if (mag > 2) {
+        if (this.clinoSubMode === 'sight') {
+          // Sideways roll angle in screen plane (0° upright -> 90° horizontal), gimbal-lock free
+          return (Math.atan2(Math.abs(this.gravX), Math.abs(this.gravY)) * 180) / Math.PI;
+        }
+        if (this.clinoSubMode === 'edge') {
+          // Long-edge inclination from horizontal (0° flat/level -> 90° vertical)
+          return (Math.asin(Math.min(1, Math.abs(this.gravY) / mag)) * 180) / Math.PI;
+        }
+        // Lay on Skis: 3D angle of screen plane from horizontal (0° flat -> 90° vertical)
+        return (Math.acos(Math.min(1, Math.abs(this.gravZ) / mag)) * 180) / Math.PI;
       }
-      return Math.min(90, Math.abs(this.rawPitchDeg));
+    }
+    if (this.clinoSubMode === 'flat' && this.hasLiveOrientation) {
+      const bRad = (this.rawBetaDeg * Math.PI) / 180;
+      const gRad = (this.rawGammaDeg * Math.PI) / 180;
+      const cosTilt = Math.min(1, Math.max(0, Math.abs(Math.cos(bRad) * Math.cos(gRad))));
+      return (Math.acos(cosTilt) * 180) / Math.PI;
     }
     return Math.min(90, Math.abs(this.rawPitchDeg));
   }
