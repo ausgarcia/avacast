@@ -5,9 +5,9 @@ const CENTER_MEDIA_BY_ID: Record<string, CenterMediaProfile> = {
     centerName: 'Colorado Avalanche Information Center',
     instagramHandle: '@coavalancheinfo',
     instagramUrl: 'https://www.instagram.com/coavalancheinfo/',
-    youtubeChannelId: 'UClWfJn2RuwS63c7G85sT3RQ',
-    youtubeUrl: 'https://www.youtube.com/channel/UClWfJn2RuwS63c7G85sT3RQ',
-    youtubeLabel: 'Friends of CAIC Videos',
+    youtubeChannelId: 'UCz2VhmQlzxguoBCz3j36D5w',
+    youtubeUrl: 'https://www.youtube.com/channel/UCz2VhmQlzxguoBCz3j36D5w',
+    youtubeLabel: 'CAIC Conditions Updates',
     observationsUrl: 'https://avalanche.state.co.us/observations/avalanches',
     observationsLabel: 'CAIC Avalanche Explorer',
   },
@@ -111,4 +111,18 @@ export function getYoutubeUploadsEmbedUrl(channelId: string): string | null {
   return `https://www.youtube.com/embed?listType=playlist&list=${encodeURIComponent(
     uploadsPlaylistId
   )}`;
+}
+
+export function getZoneConditionsVideoSearchUrl(
+  forecast: NormalizedForecast | null
+): string | null {
+  if (!forecast) return null;
+  const zone = forecast.zoneName.trim();
+  const center = forecast.centerId.trim() || forecast.centerName.trim();
+  if (!zone && !center) return null;
+  const query = `${center} ${zone} avalanche conditions`.trim();
+  // sp=CAI%3D sorts YouTube results by most recent upload date
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(
+    query
+  )}&sp=CAI%253D`;
 }

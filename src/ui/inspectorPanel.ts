@@ -6,7 +6,11 @@ import {
   type RunoutExposure,
   type SlopeInspection,
 } from '../types';
-import { getCenterMedia, getYoutubeUploadsEmbedUrl } from '../sources/centerMedia';
+import {
+  getCenterMedia,
+  getYoutubeUploadsEmbedUrl,
+  getZoneConditionsVideoSearchUrl,
+} from '../sources/centerMedia';
 import { renderAspectRoseSvg } from './roseSvg';
 
 function esc(str: string): string {
@@ -321,9 +325,11 @@ export function renderInspectorPanel(
     : '';
 
   const centerMedia = getCenterMedia(fc);
-  const ytEmbedUrl = centerMedia?.youtubeChannelId
-    ? getYoutubeUploadsEmbedUrl(centerMedia.youtubeChannelId)
-    : null;
+  const ytEmbedUrl =
+    centerMedia?.youtubeChannelId && fc?.source !== 'avalanche-canada'
+      ? getYoutubeUploadsEmbedUrl(centerMedia.youtubeChannelId)
+      : null;
+  const zoneVideoSearchUrl = getZoneConditionsVideoSearchUrl(fc);
   const mediaHtml = centerMedia
     ? `<div class="section-block">
         <div class="section-title">
@@ -341,18 +347,24 @@ export function renderInspectorPanel(
               : ''
           }
           ${
-            centerMedia.youtubeUrl
-              ? `<a class="media-chip media-yt" href="${esc(
-                  centerMedia.youtubeUrl
-                )}" target="_blank" rel="noopener">${esc(
-                  centerMedia.youtubeLabel || 'YouTube'
-                )} ↗</a>`
+            ytEmbedUrl
+              ? `<button id="insp-yt-toggle" class="media-chip media-yt-play" type="button">▶ Latest Conditions Video</button>`
               : ''
           }
           ${
-            ytEmbedUrl
-              ? `<button id="insp-yt-toggle" class="media-chip media-yt-play" type="button">▶ Watch Videos</button>`
-              : ''
+            zoneVideoSearchUrl && fc?.zoneName
+              ? `<a class="media-chip media-yt" href="${esc(
+                  zoneVideoSearchUrl
+                )}" target="_blank" rel="noopener">${esc(
+                  fc.zoneName
+                )} Videos ↗</a>`
+              : centerMedia.youtubeUrl
+                ? `<a class="media-chip media-yt" href="${esc(
+                    centerMedia.youtubeUrl
+                  )}" target="_blank" rel="noopener">${esc(
+                    centerMedia.youtubeLabel || 'YouTube'
+                  )} ↗</a>`
+                : ''
           }
           ${
             centerMedia.observationsUrl
@@ -528,7 +540,7 @@ export function renderInspectorPanel(
           )}" title="Forecast center videos" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
         }
       }
-      ytToggle.textContent = hidden ? '▶ Watch Videos' : '✕ Hide Videos';
+      ytToggle.textContent = hidden ? '▶ Latest Conditions Video' : '✕ Hide Video';
     });
   }
 }
