@@ -345,7 +345,12 @@ export async function planSafeUphillRoute(
     const idx = gy * width + gx;
     const gPxX = minPxX + gx * stride + 0.5;
     const gPxY = minPxY + gy * stride + 0.5;
-    const [lng, lat] = tileToLngLat(gPxX / TILE_SIZE, gPxY / TILE_SIZE, z);
+    const [lng, lat] =
+      i === 0
+        ? [start[0], start[1]]
+        : i === rawPath.length - 1
+          ? [end[0], end[1]]
+          : tileToLngLat(gPxX / TILE_SIZE, gPxY / TILE_SIZE, z);
     const eM = elev[idx];
     const sl = slope[idx];
     const as = aspect[idx];

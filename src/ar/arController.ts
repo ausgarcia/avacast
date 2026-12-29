@@ -39,6 +39,22 @@ function lerpAngleDeg(prev: number, next: number, alpha: number): number {
   return normalizeDeg(prev + diff * alpha);
 }
 
+function lngLatToWorldPx(lng: number, lat: number, zoom: number): { x: number; y: number } {
+  const scale = 256 * Math.pow(2, zoom);
+  const x = ((lng + 180) / 360) * scale;
+  const sinLat = Math.max(-0.9999, Math.min(0.9999, Math.sin((lat * Math.PI) / 180)));
+  const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+  return { x, y };
+}
+
+function worldPxToLngLat(x: number, y: number, zoom: number): { lng: number; lat: number } {
+  const scale = 256 * Math.pow(2, zoom);
+  const lng = (x / scale) * 360 - 180;
+  const n = Math.PI - (2 * Math.PI * y) / scale;
+  const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+  return { lng, lat };
+}
+
 export class ArController {
   private deps: ArControllerDeps;
   private active = false;
@@ -58,6 +74,15 @@ export class ArController {
   private currentOrigin: { lat: number; lng: number } | null = null;
   private refreshSeq = 0;
   private minimapExpanded = false;
+  private minimapCenter: { lat: number; lng: number } | null = null;
+  private minimapZoom = 13;
+  private minimapDragging = false;
+  private minimapMoved = false;
+  private minimapSuppressNextClick = false;
+  private minimapDragStartX = 0;
+  private minimapDragStartY = 0;
+  private minimapStartWorldPx: { x: number; y: number } | null = null;
+  private miniTiles = new Map<string, HTMLImageElement | 'loading' | 'err'>();
   private modeToastTimer: number | null = null;
 
   private hasLiveOrientation = false;
@@ -175,8 +200,12 @@ export class ArController {
 
       <div id="ar-minimap-wrap" class="ar-minimap-wrap hidden" title="Tap to expand minimap &amp; move AR viewpoint">
         <div class="ar-minimap-head">
-          <span>Tap map to move</span>
-          <button id="ar-minimap-close" class="close-btn" type="button" aria-label="Collapse minimap">×</button>
+          <span>Drag to pan · Tap to move</span>
+          <div class="ar-minimap-head-actions">
+            <button id="ar-minimap-zoom-out" class="ar-minimap-zbtn" type="button" aria-label="Zoom out minimap">−</button>
+            <button id="ar-minimap-zoom-in" class="ar-minimap-zbtn" type="button" aria-label="Zoom in minimap">+</button>
+            <button id="ar-minimap-close" class="close-btn" type="button" aria-label="Collapse minimap">×</button>
+          </div>
         </div>
         <div class="ar-minimap-stage">
           <canvas id="ar-minimap" class="ar-minimap-canvas" width="320" height="320"></canvas>
@@ -287,32 +316,129 @@ export class ArController {
       ?.addEventListener('click', (e) => {
         e.stopPropagation();
         this.minimapExpanded = false;
+        this.minimapDragging = false;
         this.minimapWrapEl.classList.remove('expanded');
+      });
+
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-in')
+      ?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.minimapZoom = Math.min(15, this.minimapZoom + 1);
+      });
+
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-out')
+      ?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.minimapZoom = Math.max(8, this.minimapZoom - 1);
       });
 
     this.minimapWrapEl.addEventListener('click', (e) => {
       e.stopPropagation();
-      if (!this.minimapExpanded) {
-        this.minimapExpanded = true;
-        this.minimapWrapEl.classList.add('expanded');
+      if (this.minimapSuppressNextClick) {
+        this.minimapSuppressNextClick = false;
         return;
       }
-      if (!this.grid || e.target !== this.minimapCanvas) return;
+      if (!this.minimapExpanded) {
+        this.minimapExpanded = true;
+        this.minimapZoom = 13;
+        if (this.grid) {
+          this.minimapCenter = { lat: this.grid.originLat, lng: this.grid.originLng };
+        }
+        this.minimapWrapEl.classList.add('expanded');
+      }
+    });
+
+    this.minimapCanvas.addEventListener('pointerdown', (e) => {
+      if (!this.minimapExpanded) return;
+      e.stopPropagation();
+      const center =
+        this.minimapCenter ??
+        (this.grid ? { lat: this.grid.originLat, lng: this.grid.originLng } : null);
+      if (!center) return;
+      this.minimapCenter = center;
+      this.minimapDragging = true;
+      this.minimapMoved = false;
+      this.minimapDragStartX = e.clientX;
+      this.minimapDragStartY = e.clientY;
+      this.minimapStartWorldPx = lngLatToWorldPx(center.lng, center.lat, this.minimapZoom);
+      try {
+        this.minimapCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+    });
+
+    this.minimapCanvas.addEventListener('pointermove', (e) => {
+      if (!this.minimapExpanded || !this.minimapDragging || !this.minimapStartWorldPx) return;
+      e.stopPropagation();
+      const dx = e.clientX - this.minimapDragStartX;
+      const dy = e.clientY - this.minimapDragStartY;
+      if (Math.hypot(dx, dy) > 7) {
+        this.minimapMoved = true;
+      }
+      if (!this.minimapMoved) return;
       const rect = this.minimapCanvas.getBoundingClientRect();
-      const pxPerM = Math.max(1, Math.max(rect.width, rect.height)) / (2 * this.grid.radiusM);
-      const eastM = (e.clientX - (rect.left + rect.width * 0.5)) / pxPerM;
-      const northM = (rect.top + rect.height * 0.5 - e.clientY) / pxPerM;
-      const moved = offsetMetersToLngLat(
-        this.grid.originLat,
-        this.grid.originLng,
-        eastM,
-        northM
+      const scaleX = rect.width > 0 ? this.minimapCanvas.width / rect.width : 1;
+      const scaleY = rect.height > 0 ? this.minimapCanvas.height / rect.height : 1;
+      const next = worldPxToLngLat(
+        this.minimapStartWorldPx.x - dx * scaleX,
+        this.minimapStartWorldPx.y - dy * scaleY,
+        this.minimapZoom
       );
-      this.customMapOrigin = moved;
+      this.minimapCenter = {
+        lat: Math.max(-80, Math.min(80, next.lat)),
+        lng: ((next.lng + 540) % 360) - 180,
+      };
+    });
+
+    const finishMinimapPointer = (e: PointerEvent, allowTapSelect: boolean) => {
+      if (!this.minimapDragging) return;
+      e.stopPropagation();
+      const wasMoved = this.minimapMoved;
+      this.minimapDragging = false;
+      this.minimapStartWorldPx = null;
+      if (!allowTapSelect || wasMoved || !this.minimapExpanded || !this.minimapCenter) return;
+
+      const rect = this.minimapCanvas.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const scaleX = this.minimapCanvas.width / rect.width;
+      const scaleY = this.minimapCanvas.height / rect.height;
+      const localX = (e.clientX - rect.left) * scaleX;
+      const localY = (e.clientY - rect.top) * scaleY;
+      const centerPx = lngLatToWorldPx(
+        this.minimapCenter.lng,
+        this.minimapCenter.lat,
+        this.minimapZoom
+      );
+      const picked = worldPxToLngLat(
+        centerPx.x - this.minimapCanvas.width * 0.5 + localX,
+        centerPx.y - this.minimapCanvas.height * 0.5 + localY,
+        this.minimapZoom
+      );
+      this.customMapOrigin = {
+        lat: Math.max(-80, Math.min(80, picked.lat)),
+        lng: ((picked.lng + 540) % 360) - 180,
+      };
+      this.minimapSuppressNextClick = true;
       this.minimapExpanded = false;
       this.minimapWrapEl.classList.remove('expanded');
       void this.refreshTerrainOrigin(true);
-    });
+    };
+
+    this.minimapCanvas.addEventListener('pointerup', (e) => finishMinimapPointer(e, true));
+    this.minimapCanvas.addEventListener('pointercancel', (e) => finishMinimapPointer(e, false));
+    this.minimapCanvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (!this.minimapExpanded) return;
+        e.preventDefault();
+        e.stopPropagation();
+        this.minimapZoom = Math.max(8, Math.min(15, this.minimapZoom + (e.deltaY < 0 ? 1 : -1)));
+      },
+      { passive: false }
+    );
 
     this.deps.container
       .querySelectorAll<HTMLButtonElement>('#ar-mode-switcher button')
@@ -831,11 +957,117 @@ export class ArController {
 
     const w = mc.width;
     const h = mc.height;
+    ctx.clearRect(0, 0, w, h);
+
+    if (this.minimapExpanded) {
+      const center = this.minimapCenter ?? { lat: grid.originLat, lng: grid.originLng };
+      const z = this.minimapZoom;
+      const centerPx = lngLatToWorldPx(center.lng, center.lat, z);
+      const tlX = centerPx.x - w * 0.5;
+      const tlY = centerPx.y - h * 0.5;
+      const maxTile = Math.pow(2, z);
+      const minTx = Math.floor(tlX / 256);
+      const maxTx = Math.floor((tlX + w) / 256);
+      const minTy = Math.max(0, Math.floor(tlY / 256));
+      const maxTy = Math.min(maxTile - 1, Math.floor((tlY + h) / 256));
+
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(0, 0, w, h);
+
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
+          const key = `${z}/${ty}/${wrapTx}`;
+          let entry = this.miniTiles.get(key);
+          if (!entry) {
+            if (this.miniTiles.size > 120) {
+              const firstKey = this.miniTiles.keys().next().value;
+              if (firstKey) this.miniTiles.delete(firstKey);
+            }
+            this.miniTiles.set(key, 'loading');
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => this.miniTiles.set(key, img);
+            img.onerror = () => this.miniTiles.set(key, 'err');
+            img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${wrapTx}`;
+            entry = 'loading';
+          }
+          if (entry instanceof HTMLImageElement) {
+            ctx.drawImage(entry, Math.round(tx * 256 - tlX), Math.round(ty * 256 - tlY), 256, 256);
+          }
+        }
+      }
+
+      // Drape current terrain grid overlay at its exact Mercator bounds
+      const nw = offsetMetersToLngLat(grid.originLat, grid.originLng, -grid.radiusM, grid.radiusM);
+      const se = offsetMetersToLngLat(grid.originLat, grid.originLng, grid.radiusM, -grid.radiusM);
+      const nwPx = lngLatToWorldPx(nw.lng, nw.lat, z);
+      const sePx = lngLatToWorldPx(se.lng, se.lat, z);
+      ctx.save();
+      ctx.globalAlpha = 0.78;
+      ctx.drawImage(
+        this.minimapBaseCanvas,
+        nwPx.x - tlX,
+        nwPx.y - tlY,
+        sePx.x - nwPx.x,
+        sePx.y - nwPx.y
+      );
+      ctx.restore();
+
+      // Draw planned route in Mercator coordinates
+      if (route && route.points.length >= 2) {
+        ctx.save();
+        ctx.strokeStyle = '#4ade80';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        for (let i = 0; i < route.points.length; i++) {
+          const pt = route.points[i];
+          const p = lngLatToWorldPx(pt.lng, pt.lat, z);
+          const mx = p.x - tlX;
+          const my = p.y - tlY;
+          if (i === 0) ctx.moveTo(mx, my);
+          else ctx.lineTo(mx, my);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // Draw current AR viewpoint dot & live viewing-direction FOV cone
+      const origPx = lngLatToWorldPx(grid.originLng, grid.originLat, z);
+      const ox = origPx.x - tlX;
+      const oy = origPx.y - tlY;
+      const hRad = ((pose.headingDeg - 90) * Math.PI) / 180;
+      const halfFov = ((pose.vFovDeg * 0.55) * Math.PI) / 180;
+      const coneR = Math.min(w, h) * 0.34;
+      const grad = ctx.createRadialGradient(ox, oy, 4, ox, oy, coneR);
+      grad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
+      grad.addColorStop(1, 'rgba(56, 189, 248, 0.05)');
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(ox, oy);
+      ctx.arc(ox, oy, coneR, hRad - halfFov, hRad + halfFov);
+      ctx.closePath();
+      ctx.fillStyle = grad;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(ox, oy, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#38bdf8';
+      ctx.fill();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+
     const cx = w * 0.5;
     const cy = h * 0.5;
     const coverSize = Math.max(w, h);
     const pxPerM = coverSize / (2 * grid.radiusM);
-    ctx.clearRect(0, 0, w, h);
     ctx.drawImage(
       this.minimapBaseCanvas,
       cx - coverSize * 0.5,
