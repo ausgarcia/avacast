@@ -544,68 +544,6 @@ map.on('load', () => {
     map.getCanvas().style.cursor = '';
   });
 
-  map.on('click', 'snotel-circles', async (e) => {
-    e.originalEvent.stopPropagation();
-    const feat = e.features?.[0];
-    if (!feat || feat.geometry.type !== 'Point') return;
-    const coords = feat.geometry.coordinates as [number, number];
-    const props = feat.properties as {
-      stationTriplet: string;
-      name: string;
-      state: string;
-      elevationM: number;
-    };
-
-    const popup = new maplibregl.Popup({ offset: 12 })
-      .setLngLat(coords)
-      .setHTML(
-        `<div style="font-size:12px">
-          <div style="padding-right:38px">
-            <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
-            <div style="font-weight:700;margin:2px 0">${props.name} (${props.state})</div>
-          </div>
-          <div style="color:#94a3b8;font-size:11px">Elev ${props.elevationM} m · Loading live reading…</div>
-        </div>`
-      )
-      .addTo(map);
-
-    const reading = await fetchSnotelReadingByTriplet(
-      props.stationTriplet,
-      props.name,
-      props.state,
-      Number(props.elevationM) || 0
-    );
-    if (!reading) {
-      popup.setHTML(
-        `<div style="font-size:12px"><div style="padding-right:38px"><strong>${props.name}</strong></div><div style="color:#94a3b8;margin-top:4px">No recent SNOTEL telemetry available.</div></div>`
-      );
-      return;
-    }
-    popup.setHTML(
-      `<div style="font-size:12px;min-width:210px">
-        <div style="padding-right:38px">
-          <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
-          <div style="font-weight:700;margin:2px 0">${reading.name} (${reading.state})</div>
-        </div>
-        <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">Elev ${reading.elevationM} m · ${reading.date}</div>
-        <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center">
-          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-            <div style="font-weight:700">${reading.snowDepthCm !== null ? `${reading.snowDepthCm} cm` : '—'}</div>
-            <div style="font-size:9px;color:#94a3b8">Depth</div>
-          </div>
-          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-            <div style="font-weight:700">${reading.sweMm !== null ? `${reading.sweMm} mm` : '—'}</div>
-            <div style="font-size:9px;color:#94a3b8">SWE</div>
-          </div>
-          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-            <div style="font-weight:700">${reading.tempC !== null ? `${reading.tempC}°C` : '—'}</div>
-            <div style="font-size:9px;color:#94a3b8">Temp</div>
-          </div>
-        </div>
-      </div>`
-    );
-  });
-
   // Load SNOTEL station pins in the background
   fetchAllSnotelStationsGeoJson().then((fc) => {
     snotelStationCount = fc.features.length;
@@ -641,59 +579,6 @@ map.on('load', () => {
     map.getCanvas().style.cursor = '';
   });
 
-  map.on('click', 'snowobs-circles', (e) => {
-    e.originalEvent.stopPropagation();
-    const feat = e.features?.[0];
-    if (!feat || feat.geometry.type !== 'Point') return;
-    const coords = feat.geometry.coordinates as [number, number];
-    const p = feat.properties as Record<string, unknown>;
-    const val = (k: string): number | null => {
-      const n = Number(p[k]);
-      return p[k] !== null && p[k] !== undefined && p[k] !== '' && Number.isFinite(n)
-        ? n
-        : null;
-    };
-    const wind = val('windSpeedKmh');
-    const gust = val('windGustKmh');
-    const dir = typeof p.windDirectionCardinal === 'string' && p.windDirectionCardinal !== 'null' ? p.windDirectionCardinal : '';
-    const depth = val('snowDepthCm');
-    const depth24 = val('snowDepth24hCm');
-    const temp = val('airTempC');
-    const rh = val('relativeHumidity');
-    const dt = typeof p.dateTime === 'string' && p.dateTime !== 'null' ? p.dateTime.slice(0, 16).replace('T', ' ') + 'Z' : '';
-
-    new maplibregl.Popup({ offset: 12 })
-      .setLngLat(coords)
-      .setHTML(
-        `<div style="font-size:12px;min-width:220px">
-          <div style="padding-right:38px">
-            <div style="font-size:10px;color:#10b981;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Avy / Snowobs Telemetry (${String(p.source || '').toUpperCase()})</div>
-            <div style="font-weight:700;margin:2px 0">${String(p.name || 'Station')}</div>
-          </div>
-          <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">${String(p.centerId || '')} · Elev ${val('elevationM') ?? '—'} m${dt ? ` · ${dt}` : ''}</div>
-          <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center">
-            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-              <div style="font-weight:700">${wind !== null ? `${wind}${gust !== null ? `/${gust}` : ''} km/h ${dir}` : '—'}</div>
-              <div style="font-size:9px;color:#94a3b8">Wind / Gust</div>
-            </div>
-            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-              <div style="font-weight:700">${depth !== null ? `${depth} cm` : '—'}${depth24 !== null ? ` (+${depth24})` : ''}</div>
-              <div style="font-size:9px;color:#94a3b8">Snow Depth</div>
-            </div>
-            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-              <div style="font-weight:700">${temp !== null ? `${temp}°C` : '—'}</div>
-              <div style="font-size:9px;color:#94a3b8">Air Temp</div>
-            </div>
-            <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
-              <div style="font-weight:700">${rh !== null ? `${rh}%` : '—'}</div>
-              <div style="font-size:9px;color:#94a3b8">Humidity</div>
-            </div>
-          </div>
-        </div>`
-      )
-      .addTo(map);
-  });
-
   // Load Avy / Snowobs mountain weather stations across 15 US centers in background
   fetchAllSnowobsGeoJson().then(({ geojson, stations }) => {
     snowobsStationCount = stations.length;
@@ -727,66 +612,6 @@ map.on('load', () => {
   });
   map.on('mouseleave', 'reported-avalanche-circles', () => {
     map.getCanvas().style.cursor = '';
-  });
-
-  map.on('click', 'reported-avalanche-circles', async (e) => {
-    const feat = e.features?.[0];
-    if (!feat || feat.geometry.type !== 'Point') return;
-    const coords = feat.geometry.coordinates as [number, number];
-    const reportId = String(feat.properties?.id ?? '');
-    const report = reportedAvalanchesList.find((r) => r.id === reportId);
-    if (!report) return;
-
-    const escHtml = (s: string) =>
-      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-    const renderPopupHtml = (imageUrls: string[], summaryText: string, loadingPhotos: boolean) => `
-      <div style="font-family:system-ui,sans-serif;color:#f1f5f9;min-width:220px;max-width:265px">
-        <div style="padding-right:38px">
-          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
-            <span style="font-size:10px;font-weight:700;color:#fda4af;text-transform:uppercase">${escHtml(report.sourceLabel)}</span>
-            <span style="font-size:10px;color:#94a3b8">${escHtml(report.date ? report.date.slice(0, 10) : '')}</span>
-          </div>
-          <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escHtml(report.title)}</div>
-        </div>
-        <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">${escHtml(report.region)} · ${escHtml(report.author)}</div>
-        <div style="font-size:11px;color:#e2e8f0;line-height:1.4;margin-bottom:6px">${escHtml(summaryText)}</div>
-        ${
-          imageUrls.length > 0
-            ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, imageUrls.length)},1fr);gap:4px;margin-bottom:6px">${imageUrls
-                .slice(0, 2)
-                .map(
-                  (u) =>
-                    `<a href="${escHtml(report.url)}" target="_blank" rel="noopener"><img src="${escHtml(u)}" alt="${escHtml(report.title)}" style="width:100%;height:74px;object-fit:cover;border-radius:6px;display:block" /></a>`
-                )
-                .join('')}</div>`
-            : loadingPhotos
-              ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:6px">Loading ${report.imageCount} photo(s)…</div>`
-              : ''
-        }
-        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#94a3b8;border-top:1px solid rgba(148,163,184,0.2);padding-top:5px">
-          <span>Approx. location</span>
-          <a href="${escHtml(report.url)}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:600;text-decoration:none">Open report ↗</a>
-        </div>
-      </div>`;
-
-    const needsDetail =
-      (report.source === 'avalanche-canada-min' &&
-        report.imageCount > 0 &&
-        report.imageUrls.length === 0) ||
-      (report.source === 'caic-co' && report.imageUrls.length === 0);
-
-    const popup = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
-      .setLngLat(coords)
-      .setHTML(renderPopupHtml(report.imageUrls, report.summary, needsDetail))
-      .addTo(map);
-
-    if (needsDetail) {
-      const detail = await fetchMinSubmissionDetail(report);
-      popup.setHTML(
-        renderPopupHtml(detail.imageUrls, detail.summary || report.summary, false)
-      );
-    }
   });
 
   fetchReportedAvalanches(21).then((reports) => {
@@ -1505,19 +1330,212 @@ async function inspectSlopeAt(lng: number, lat: number) {
   );
 }
 
-map.on('click', (e) => {
-  const stationLayers = [
-    'snotel-circles',
-    'snowobs-circles',
-    'reported-avalanche-circles',
-  ].filter((id) =>
-    Boolean(map.getLayer(id))
+async function openSnotelPopup(feat: maplibregl.MapGeoJSONFeature) {
+  if (feat.geometry.type !== 'Point') return;
+  const coords = feat.geometry.coordinates as [number, number];
+  const props = feat.properties as {
+    stationTriplet: string;
+    name: string;
+    state: string;
+    elevationM: number;
+  };
+
+  const popup = new maplibregl.Popup({ offset: 12 })
+    .setLngLat(coords)
+    .setHTML(
+      `<div style="font-size:12px">
+        <div style="padding-right:38px">
+          <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+          <div style="font-weight:700;margin:2px 0">${props.name} (${props.state})</div>
+        </div>
+        <div style="color:#94a3b8;font-size:11px">Elev ${props.elevationM} m · Loading live reading…</div>
+      </div>`
+    )
+    .addTo(map);
+
+  const reading = await fetchSnotelReadingByTriplet(
+    props.stationTriplet,
+    props.name,
+    props.state,
+    Number(props.elevationM) || 0
   );
-  if (
-    stationLayers.length > 0 &&
-    map.queryRenderedFeatures(e.point, { layers: stationLayers }).length > 0
-  ) {
+  if (!reading) {
+    popup.setHTML(
+      `<div style="font-size:12px"><div style="padding-right:38px"><strong>${props.name}</strong></div><div style="color:#94a3b8;margin-top:4px">No recent SNOTEL telemetry available.</div></div>`
+    );
     return;
+  }
+  popup.setHTML(
+    `<div style="font-size:12px;min-width:210px">
+      <div style="padding-right:38px">
+        <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+        <div style="font-weight:700;margin:2px 0">${reading.name} (${reading.state})</div>
+      </div>
+      <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">Elev ${reading.elevationM} m · ${reading.date}</div>
+      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center">
+        <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+          <div style="font-weight:700">${reading.snowDepthCm !== null ? `${reading.snowDepthCm} cm` : '—'}</div>
+          <div style="font-size:9px;color:#94a3b8">Depth</div>
+        </div>
+        <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+          <div style="font-weight:700">${reading.sweMm !== null ? `${reading.sweMm} mm` : '—'}</div>
+          <div style="font-size:9px;color:#94a3b8">SWE</div>
+        </div>
+        <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+          <div style="font-weight:700">${reading.tempC !== null ? `${reading.tempC}°C` : '—'}</div>
+          <div style="font-size:9px;color:#94a3b8">Temp</div>
+        </div>
+      </div>
+    </div>`
+  );
+}
+
+function openSnowobsPopup(feat: maplibregl.MapGeoJSONFeature) {
+  if (feat.geometry.type !== 'Point') return;
+  const coords = feat.geometry.coordinates as [number, number];
+  const p = feat.properties as Record<string, unknown>;
+  const val = (k: string): number | null => {
+    const n = Number(p[k]);
+    return p[k] !== null && p[k] !== undefined && p[k] !== '' && Number.isFinite(n)
+      ? n
+      : null;
+  };
+  const wind = val('windSpeedKmh');
+  const gust = val('windGustKmh');
+  const dir = typeof p.windDirectionCardinal === 'string' && p.windDirectionCardinal !== 'null' ? p.windDirectionCardinal : '';
+  const depth = val('snowDepthCm');
+  const depth24 = val('snowDepth24hCm');
+  const temp = val('airTempC');
+  const rh = val('relativeHumidity');
+  const dt = typeof p.dateTime === 'string' && p.dateTime !== 'null' ? p.dateTime.slice(0, 16).replace('T', ' ') + 'Z' : '';
+
+  new maplibregl.Popup({ offset: 12 })
+    .setLngLat(coords)
+    .setHTML(
+      `<div style="font-size:12px;min-width:220px">
+        <div style="padding-right:38px">
+          <div style="font-size:10px;color:#10b981;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Avy / Snowobs Telemetry (${String(p.source || '').toUpperCase()})</div>
+          <div style="font-weight:700;margin:2px 0">${String(p.name || 'Station')}</div>
+        </div>
+        <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">${String(p.centerId || '')} · Elev ${val('elevationM') ?? '—'} m${dt ? ` · ${dt}` : ''}</div>
+        <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center">
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${wind !== null ? `${wind}${gust !== null ? `/${gust}` : ''} km/h ${dir}` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">Wind / Gust</div>
+          </div>
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${depth !== null ? `${depth} cm` : '—'}${depth24 !== null ? ` (+${depth24})` : ''}</div>
+            <div style="font-size:9px;color:#94a3b8">Snow Depth</div>
+          </div>
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${temp !== null ? `${temp}°C` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">Air Temp</div>
+          </div>
+          <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
+            <div style="font-weight:700">${rh !== null ? `${rh}%` : '—'}</div>
+            <div style="font-size:9px;color:#94a3b8">Humidity</div>
+          </div>
+        </div>
+      </div>`
+    )
+    .addTo(map);
+}
+
+async function openReportedAvalanchePopup(feat: maplibregl.MapGeoJSONFeature) {
+  if (feat.geometry.type !== 'Point') return;
+  const coords = feat.geometry.coordinates as [number, number];
+  const reportId = String(feat.properties?.id ?? '');
+  const report = reportedAvalanchesList.find((r) => r.id === reportId);
+  if (!report) return;
+
+  const escHtml = (s: string) =>
+    s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+  const renderPopupHtml = (imageUrls: string[], summaryText: string, loadingPhotos: boolean) => `
+    <div style="font-family:system-ui,sans-serif;color:#f1f5f9;min-width:220px;max-width:265px">
+      <div style="padding-right:38px">
+        <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
+          <span style="font-size:10px;font-weight:700;color:#fda4af;text-transform:uppercase">${escHtml(report.sourceLabel)}</span>
+          <span style="font-size:10px;color:#94a3b8">${escHtml(report.date ? report.date.slice(0, 10) : '')}</span>
+        </div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escHtml(report.title)}</div>
+      </div>
+      <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">${escHtml(report.region)} · ${escHtml(report.author)}</div>
+      <div style="font-size:11px;color:#e2e8f0;line-height:1.4;margin-bottom:6px">${escHtml(summaryText)}</div>
+      ${
+        imageUrls.length > 0
+          ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, imageUrls.length)},1fr);gap:4px;margin-bottom:6px">${imageUrls
+              .slice(0, 2)
+              .map(
+                (u) =>
+                  `<a href="${escHtml(report.url)}" target="_blank" rel="noopener"><img src="${escHtml(u)}" alt="${escHtml(report.title)}" style="width:100%;height:74px;object-fit:cover;border-radius:6px;display:block" /></a>`
+              )
+              .join('')}</div>`
+          : loadingPhotos
+            ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:6px">Loading ${report.imageCount} photo(s)…</div>`
+            : ''
+      }
+      <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#94a3b8;border-top:1px solid rgba(148,163,184,0.2);padding-top:5px">
+        <span>Approx. location</span>
+        <a href="${escHtml(report.url)}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:600;text-decoration:none">Open report ↗</a>
+      </div>
+    </div>`;
+
+  const needsDetail =
+    (report.source === 'avalanche-canada-min' &&
+      report.imageCount > 0 &&
+      report.imageUrls.length === 0) ||
+    (report.source === 'caic-co' && report.imageUrls.length === 0);
+
+  const popup = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
+    .setLngLat(coords)
+    .setHTML(renderPopupHtml(report.imageUrls, report.summary, needsDetail))
+    .addTo(map);
+
+  if (needsDetail) {
+    const detail = await fetchMinSubmissionDetail(report);
+    popup.setHTML(
+      renderPopupHtml(detail.imageUrls, detail.summary || report.summary, false)
+    );
+  }
+}
+
+map.on('click', (e) => {
+  if (!routeState.active) {
+    const stationLayers = [
+      'reported-avalanche-circles',
+      'snowobs-circles',
+      'snotel-circles',
+    ].filter((id) => Boolean(map.getLayer(id)));
+
+    if (stationLayers.length > 0) {
+      const pad = 20;
+      const nearby = map.queryRenderedFeatures(
+        [
+          [e.point.x - pad, e.point.y - pad],
+          [e.point.x + pad, e.point.y + pad],
+        ],
+        { layers: stationLayers }
+      );
+      if (nearby.length > 0) {
+        let best = nearby[0];
+        let bestDist = Infinity;
+        for (const feat of nearby) {
+          if (feat.geometry.type !== 'Point') continue;
+          const pt = map.project(feat.geometry.coordinates as [number, number]);
+          const d = Math.hypot(pt.x - e.point.x, pt.y - e.point.y);
+          if (d < bestDist) {
+            bestDist = d;
+            best = feat;
+          }
+        }
+        const lid = best.layer.id;
+        if (lid === 'reported-avalanche-circles') void openReportedAvalanchePopup(best);
+        else if (lid === 'snowobs-circles') openSnowobsPopup(best);
+        else if (lid === 'snotel-circles') void openSnotelPopup(best);
+        return;
+      }
+    }
   }
   const { lng, lat } = e.lngLat;
   if (routeState.active) {
