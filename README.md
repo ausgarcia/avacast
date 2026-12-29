@@ -54,6 +54,13 @@ Download the Android APK from the [`v1.0.0` release](https://github.com/ausgarci
 - **Zone Search & 3D Presets**: Instant search across forecast zones plus 9 built-in 3D presets (Berthoud Pass, Teton Pass, Little Cottonwood / Wasatch, Mt. Baker, Rogers Pass, Zermatt, Stubai / Tyrol, Sella / Dolomites, and Lyngen Alps).
 - **Android App Packaging**: Built with Capacitor (`com.ausgarcia.avycast`) with camera/location permissions, adaptive/legacy launcher icons, and Android 14 layout verification.
 
+## Features in Prerelease (`v1.1.0-alpha.1`)
+
+New in [`v1.1.0-alpha.1`](https://github.com/ausgarcia/avycast/releases/tag/v1.1.0-alpha.1) (ahead of `v1.0.0`):
+
+- **Reported Avalanches Layer (MIN & Regobs)**: Toggleable direct-data map layer plotting live geotagged avalanche reports from **Avalanche Canada MIN** and **Norway Varsom Regobs** with clickable photo popups, source attribution, and nearby reports surfaced inside the Slope Inspector.
+- **Center Media & Video Briefings**: Direct links in the Slope Inspector to each center's official Instagram (including CAIC `@coavalancheinfo`, NWAC `@nwacus`, BTAC `@btacavy`, SAC `@savycenter`, GNFAC `@mtavalanche`), official observation portals / CAIC Avalanche Explorer, and on-demand inline YouTube video players.
+
 ---
 
 ## Tech Stack

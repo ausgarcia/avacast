@@ -12,6 +12,11 @@ import { parseAvCanProblemFactors } from '../src/sources/avalancheCanada';
 import { parseNacLocationRose, parseNacWarning } from '../src/sources/avalancheOrg';
 import { parseCaamlBulletins } from '../src/sources/eawsEuregio';
 import { parseSnowobsFeatureCollection } from '../src/sources/snowobs';
+import { findNearbyReportedAvalanches } from '../src/sources/reportedAvalanches';
+import {
+  getCenterMedia,
+  getYoutubeUploadsEmbedUrl,
+} from '../src/sources/centerMedia';
 import { parseVarsomExpositions } from '../src/sources/varsomNorway';
 import {
   evaluateSlopeDangerFast,
@@ -503,5 +508,58 @@ describe('Avalanche path propagation & runout-aware routing', () => {
     expect(path).not.toBeNull();
     const entersRunout = path!.some(([x, y]) => runout[y * w + x] > 0.5);
     expect(entersRunout).toBe(false);
+  });
+
+  it('matches nearby reported avalanches within radius sorted by distance', () => {
+    const reports = [
+      {
+        id: 'min:far',
+        source: 'avalanche-canada-min' as const,
+        sourceLabel: 'Avalanche Canada MIN',
+        title: 'Far slide',
+        region: 'BC',
+        author: 'alice',
+        date: '2026-12-27',
+        lat: 51.0,
+        lng: -120.0,
+        avalancheCount: 1,
+        summary: '1 avalanche report',
+        imageCount: 0,
+        imageUrls: [],
+        url: 'https://avalanche.ca',
+      },
+      {
+        id: 'min:near',
+        source: 'avalanche-canada-min' as const,
+        sourceLabel: 'Avalanche Canada MIN',
+        title: 'Thar Peak slide',
+        region: 'Southwest Coast',
+        author: 'bob',
+        date: '2026-12-28',
+        lat: 49.61,
+        lng: -121.09,
+        avalancheCount: 1,
+        summary: '1 avalanche report · 4 photos',
+        imageCount: 4,
+        imageUrls: [],
+        url: 'https://avalanche.ca',
+      },
+    ];
+    const nearby = findNearbyReportedAvalanches(49.605, -121.092, reports, 25, 3);
+    expect(nearby).toHaveLength(1);
+    expect(nearby[0].id).toBe('min:near');
+    expect(nearby[0].distanceKm!).toBeLessThan(2);
+  });
+
+  it('resolves CAIC center media links and YouTube uploads embed URL', () => {
+    const fc = makeNorthDangerForecast();
+    fc.centerId = 'CAIC';
+    fc.centerName = 'Colorado Avalanche Information Center';
+    const media = getCenterMedia(fc);
+    expect(media).not.toBeNull();
+    expect(media!.instagramHandle).toBe('@coavalancheinfo');
+    expect(media!.observationsUrl).toContain('avalanche.state.co.us');
+    const embed = getYoutubeUploadsEmbedUrl(media!.youtubeChannelId!);
+    expect(embed).toContain('list=UU');
   });
 });

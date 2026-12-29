@@ -232,6 +232,37 @@ export interface RunoutExposure {
   summary: string;
 }
 
+export interface ReportedAvalanche {
+  id: string;
+  source: 'avalanche-canada-min' | 'varsom-regobs';
+  sourceLabel: string;
+  title: string;
+  region: string;
+  author: string;
+  date: string;
+  lat: number;
+  lng: number;
+  avalancheCount: number;
+  sizeLabel?: string;
+  triggerLabel?: string;
+  summary: string;
+  imageCount: number;
+  imageUrls: string[];
+  url: string;
+  distanceKm?: number;
+}
+
+export interface CenterMediaProfile {
+  centerName: string;
+  instagramHandle?: string;
+  instagramUrl?: string;
+  youtubeChannelId?: string;
+  youtubeUrl?: string;
+  youtubeLabel?: string;
+  observationsUrl?: string;
+  observationsLabel?: string;
+}
+
 export interface SlopeInspection {
   lat: number;
   lng: number;
@@ -252,6 +283,7 @@ export interface SlopeInspection {
   snowobs: SnowobsStation | null;
   runout: RunoutExposure | null;
   observations: FieldObservation[];
+  nearbyAvalanches?: ReportedAvalanche[];
 }
 
 export type OverlayMode = 'danger' | 'paths' | 'slope' | 'aspect' | 'zones';

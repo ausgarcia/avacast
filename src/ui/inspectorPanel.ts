@@ -2,9 +2,11 @@ import {
   DANGER_COLORS,
   DANGER_LABELS,
   ELEVATION_BAND_LABELS,
+  type ReportedAvalanche,
   type RunoutExposure,
   type SlopeInspection,
 } from '../types';
+import { getCenterMedia, getYoutubeUploadsEmbedUrl } from '../sources/centerMedia';
 import { renderAspectRoseSvg } from './roseSvg';
 
 function esc(str: string): string {
@@ -318,6 +320,106 @@ export function renderInspectorPanel(
       </div>`
     : '';
 
+  const centerMedia = getCenterMedia(fc);
+  const ytEmbedUrl = centerMedia?.youtubeChannelId
+    ? getYoutubeUploadsEmbedUrl(centerMedia.youtubeChannelId)
+    : null;
+  const mediaHtml = centerMedia
+    ? `<div class="section-block">
+        <div class="section-title">
+          <span>Center Media &amp; Field Reports</span>
+          <span class="tag">${esc(fc?.centerId || centerMedia.centerName)}</span>
+        </div>
+        <div class="media-links-row">
+          ${
+            centerMedia.instagramUrl
+              ? `<a class="media-chip media-ig" href="${esc(
+                  centerMedia.instagramUrl
+                )}" target="_blank" rel="noopener">Instagram ${esc(
+                  centerMedia.instagramHandle || ''
+                )} ↗</a>`
+              : ''
+          }
+          ${
+            centerMedia.youtubeUrl
+              ? `<a class="media-chip media-yt" href="${esc(
+                  centerMedia.youtubeUrl
+                )}" target="_blank" rel="noopener">${esc(
+                  centerMedia.youtubeLabel || 'YouTube'
+                )} ↗</a>`
+              : ''
+          }
+          ${
+            ytEmbedUrl
+              ? `<button id="insp-yt-toggle" class="media-chip media-yt-play" type="button">▶ Watch Videos</button>`
+              : ''
+          }
+          ${
+            centerMedia.observationsUrl
+              ? `<a class="media-chip" href="${esc(
+                  centerMedia.observationsUrl
+                )}" target="_blank" rel="noopener">${esc(
+                  centerMedia.observationsLabel || 'Observations'
+                )} ↗</a>`
+              : ''
+          }
+        </div>
+        ${
+          ytEmbedUrl
+            ? `<div id="insp-yt-wrap" class="yt-embed-wrap hidden" data-src="${esc(
+                ytEmbedUrl
+              )}"></div>`
+            : ''
+        }
+      </div>`
+    : '';
+
+  const nearbyAvys: ReportedAvalanche[] = insp.nearbyAvalanches ?? [];
+  const nearbyAvysHtml =
+    nearbyAvys.length > 0
+      ? `<div class="section-block" style="border-color:rgba(244,63,94,0.4)">
+          <div class="section-title">
+            <span>Nearby Reported Avalanches (${nearbyAvys.length})</span>
+            <span class="tag" style="color:#fda4af">Last 21 days</span>
+          </div>
+          ${nearbyAvys
+            .map(
+              (r) => `<div class="obs-item">
+                <div style="display:flex;justify-content:space-between;gap:6px;margin-bottom:2px">
+                  <strong>${esc(r.title)}</strong>
+                  <span style="color:#94a3b8;white-space:nowrap">${
+                    r.distanceKm !== undefined ? `${r.distanceKm.toFixed(1)} km · ` : ''
+                  }${esc(r.date ? r.date.slice(0, 10) : '')}</span>
+                </div>
+                <div style="color:#cbd5e1;font-size:11px;margin-bottom:4px">${esc(
+                  r.summary
+                )}</div>
+                ${
+                  r.imageUrls.length > 0
+                    ? `<div class="avy-photo-strip">${r.imageUrls
+                        .slice(0, 3)
+                        .map(
+                          (u) =>
+                            `<a href="${esc(r.url)}" target="_blank" rel="noopener"><img src="${esc(
+                              u
+                            )}" alt="${esc(r.title)}" loading="lazy" /></a>`
+                        )
+                        .join('')}</div>`
+                    : ''
+                }
+                <div style="display:flex;justify-content:space-between;font-size:10px;color:#94a3b8">
+                  <span>${esc(r.sourceLabel)} · ${esc(r.author)}</span>
+                  <a href="${esc(
+                    r.url
+                  )}" target="_blank" rel="noopener" style="color:#38bdf8;text-decoration:none">View report ↗</a>
+                </div>
+              </div>`
+            )
+            .join('')}
+          <div style="font-size:10px;color:#94a3b8;margin-top:4px">Approximate pin locations · recent public reports only.</div>
+        </div>`
+      : '';
+
   const obsHtml =
     insp.observations.length > 0
       ? `<div class="section-block">
@@ -399,6 +501,8 @@ export function renderInspectorPanel(
 
     ${warningHtml}
     ${bulletinHtml}
+    ${mediaHtml}
+    ${nearbyAvysHtml}
     ${weatherHtml}
     ${snowobsHtml}
     ${snotelHtml}
@@ -410,4 +514,21 @@ export function renderInspectorPanel(
   container
     .querySelector('#insp-route-btn')
     ?.addEventListener('click', () => onStartRouteFromHere(insp.lng, insp.lat));
+
+  const ytToggle = container.querySelector('#insp-yt-toggle') as HTMLButtonElement | null;
+  const ytWrap = container.querySelector('#insp-yt-wrap') as HTMLDivElement | null;
+  if (ytToggle && ytWrap) {
+    ytToggle.addEventListener('click', () => {
+      const hidden = ytWrap.classList.toggle('hidden');
+      if (!hidden && !ytWrap.querySelector('iframe')) {
+        const src = ytWrap.dataset.src;
+        if (src) {
+          ytWrap.innerHTML = `<iframe src="${esc(
+            src
+          )}" title="Forecast center videos" loading="lazy" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen></iframe>`;
+        }
+      }
+      ytToggle.textContent = hidden ? '▶ Watch Videos' : '✕ Hide Videos';
+    });
+  }
 }

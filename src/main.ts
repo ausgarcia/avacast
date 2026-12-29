@@ -18,6 +18,11 @@ import {
   findNearestSnowobs,
   findNearestSnowobsAsync,
 } from './sources/snowobs';
+import {
+  fetchMinSubmissionDetail,
+  fetchReportedAvalanches,
+  findNearbyReportedAvalanches,
+} from './sources/reportedAvalanches';
 import { ArController } from './ar/arController';
 import {
   evaluateSlopeWithAttribution,
@@ -32,6 +37,7 @@ import {
   DANGER_LABELS,
   type NormalizedForecast,
   type OverlayMode,
+  type ReportedAvalanche,
   type SlopeInspection,
   type SnowobsStation,
   type SourceId,
@@ -75,10 +81,12 @@ const layerVis = {
   zoneOutlines: true,
   snotelStations: true,
   snowobsStations: true,
+  reportedAvalanches: true,
 };
 let snotelStationCount = 0;
 let snowobsStationCount = 0;
 let snowobsStationsList: SnowobsStation[] = [];
+let reportedAvalanchesList: ReportedAvalanche[] = [];
 
 const SOURCE_ACCENT: Record<SourceId, string> = {
   'avalanche-org': '#38bdf8',
@@ -276,6 +284,13 @@ function updateAvyTileSource() {
       'snowobs-circles',
       'visibility',
       layerVis.snowobsStations ? 'visible' : 'none'
+    );
+  }
+  if (map.getLayer('reported-avalanche-circles')) {
+    map.setLayoutProperty(
+      'reported-avalanche-circles',
+      'visibility',
+      layerVis.reportedAvalanches ? 'visible' : 'none'
     );
   }
   updateLegendBar();
@@ -606,6 +621,109 @@ map.on('load', () => {
     if (s) s.setData(geojson);
     renderSourcesUI();
   });
+
+  // Geotagged Reported Avalanches layer (Avalanche Canada MIN + Norway Varsom Regobs)
+  map.addSource('reported-avalanches', {
+    type: 'geojson',
+    data: { type: 'FeatureCollection', features: [] },
+  });
+
+  map.addLayer({
+    id: 'reported-avalanche-circles',
+    type: 'circle',
+    source: 'reported-avalanches',
+    paint: {
+      'circle-radius': ['interpolate', ['linear'], ['zoom'], 4, 4.5, 9, 6.5, 13, 8.5],
+      'circle-color': '#f43f5e',
+      'circle-stroke-color': '#fff1f2',
+      'circle-stroke-width': 1.75,
+      'circle-opacity': 0.94,
+    },
+  });
+
+  map.on('mouseenter', 'reported-avalanche-circles', () => {
+    map.getCanvas().style.cursor = 'pointer';
+  });
+  map.on('mouseleave', 'reported-avalanche-circles', () => {
+    map.getCanvas().style.cursor = '';
+  });
+
+  map.on('click', 'reported-avalanche-circles', async (e) => {
+    const feat = e.features?.[0];
+    if (!feat || feat.geometry.type !== 'Point') return;
+    const coords = feat.geometry.coordinates as [number, number];
+    const reportId = String(feat.properties?.id ?? '');
+    const report = reportedAvalanchesList.find((r) => r.id === reportId);
+    if (!report) return;
+
+    const escHtml = (s: string) =>
+      s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+    const renderPopupHtml = (imageUrls: string[], summaryText: string, loadingPhotos: boolean) => `
+      <div style="font-family:system-ui,sans-serif;color:#f1f5f9;min-width:210px;max-width:260px">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
+          <span style="font-size:10px;font-weight:700;color:#fda4af;text-transform:uppercase">${escHtml(report.sourceLabel)}</span>
+          <span style="font-size:10px;color:#94a3b8">${escHtml(report.date ? report.date.slice(0, 10) : '')}</span>
+        </div>
+        <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escHtml(report.title)}</div>
+        <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">${escHtml(report.region)} · ${escHtml(report.author)}</div>
+        <div style="font-size:11px;color:#e2e8f0;line-height:1.4;margin-bottom:6px">${escHtml(summaryText)}</div>
+        ${
+          imageUrls.length > 0
+            ? `<div style="display:grid;grid-template-columns:repeat(${Math.min(2, imageUrls.length)},1fr);gap:4px;margin-bottom:6px">${imageUrls
+                .slice(0, 2)
+                .map(
+                  (u) =>
+                    `<a href="${escHtml(report.url)}" target="_blank" rel="noopener"><img src="${escHtml(u)}" alt="${escHtml(report.title)}" style="width:100%;height:74px;object-fit:cover;border-radius:6px;display:block" /></a>`
+                )
+                .join('')}</div>`
+            : loadingPhotos
+              ? `<div style="font-size:10px;color:#94a3b8;margin-bottom:6px">Loading ${report.imageCount} photo(s)…</div>`
+              : ''
+        }
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:10px;color:#94a3b8;border-top:1px solid rgba(148,163,184,0.2);padding-top:5px">
+          <span>Approx. location</span>
+          <a href="${escHtml(report.url)}" target="_blank" rel="noopener" style="color:#38bdf8;font-weight:600;text-decoration:none">Open report ↗</a>
+        </div>
+      </div>`;
+
+    const needsMinDetail =
+      report.source === 'avalanche-canada-min' &&
+      report.imageCount > 0 &&
+      report.imageUrls.length === 0;
+
+    const popup = new maplibregl.Popup({ closeButton: true, maxWidth: '280px' })
+      .setLngLat(coords)
+      .setHTML(renderPopupHtml(report.imageUrls, report.summary, needsMinDetail))
+      .addTo(map);
+
+    if (needsMinDetail) {
+      const detail = await fetchMinSubmissionDetail(report);
+      popup.setHTML(
+        renderPopupHtml(detail.imageUrls, detail.summary || report.summary, false)
+      );
+    }
+  });
+
+  fetchReportedAvalanches(21).then((reports) => {
+    reportedAvalanchesList = reports;
+    const s = map.getSource('reported-avalanches') as maplibregl.GeoJSONSource | undefined;
+    if (s) {
+      s.setData({
+        type: 'FeatureCollection',
+        features: reports.map((r) => ({
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [r.lng, r.lat] },
+          properties: {
+            id: r.id,
+            title: r.title,
+            source: r.source,
+          },
+        })),
+      });
+    }
+    renderSourcesUI();
+  });
 });
 
 // --- Sources Status UI ---
@@ -677,6 +795,14 @@ function renderSourcesUI() {
         <input type="checkbox" data-layer="snowobsStations" ${layerVis.snowobsStations ? 'checked' : ''} />
         <span class="source-dot" style="background:#10b981"></span>
         <span><strong>Avy / Snowobs Stations</strong><div style="font-size:10px;color:#94a3b8">NWAC &amp; NAC wind/snow pins (${snowobsStationCount || '…'} stations)</div></span>
+      </span>
+    </label>
+
+    <label class="layer-toggle">
+      <span class="layer-toggle-left">
+        <input type="checkbox" data-layer="reportedAvalanches" ${layerVis.reportedAvalanches ? 'checked' : ''} />
+        <span class="source-dot" style="background:#f43f5e"></span>
+        <span><strong>Reported Avalanches</strong><div style="font-size:10px;color:#94a3b8">MIN &amp; Regobs recent reports (${reportedAvalanchesList.length || '…'} pins)</div></span>
       </span>
     </label>
 
@@ -1042,6 +1168,7 @@ async function inspectSlopeAt(lng: number, lat: number) {
     snowobs: findNearestSnowobs(lat, lng),
     runout: null,
     observations: [],
+    nearbyAvalanches: findNearbyReportedAvalanches(lat, lng, reportedAvalanchesList),
   };
 
   const openRouteFromHere = (rLng: number, rLat: number) => {
@@ -1106,7 +1233,11 @@ async function inspectSlopeAt(lng: number, lat: number) {
 }
 
 map.on('click', (e) => {
-  const stationLayers = ['snotel-circles', 'snowobs-circles'].filter((id) =>
+  const stationLayers = [
+    'snotel-circles',
+    'snowobs-circles',
+    'reported-avalanche-circles',
+  ].filter((id) =>
     Boolean(map.getLayer(id))
   );
   if (
