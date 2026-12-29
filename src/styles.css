@@ -1569,11 +1569,10 @@ body.offline-mode .tap-hint {
 .offline-frame-box {
   position: fixed;
   top: calc(max(10px, env(safe-area-inset-top)) + 96px);
-  left: 24px;
-  right: 24px;
-  height: min(32vh, 270px);
-  max-width: 520px;
-  margin: 0 auto;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(calc(100vw - 48px), 38vh, 340px);
+  height: min(calc(100vw - 48px), 38vh, 340px);
   border: 2.5px dashed #38bdf8;
   border-radius: 16px;
   background: rgba(56, 189, 248, 0.06);
