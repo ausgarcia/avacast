@@ -118,8 +118,8 @@ const map = new maplibregl.Map({
   attributionControl: false,
   center: [-105.777, 39.798], // Berthoud Pass, CO
   zoom: 12.1,
-  pitch: 58,
-  bearing: -25,
+  pitch: 0,
+  bearing: 0,
   maxPitch: 78,
   style: {
     version: 8,
@@ -238,8 +238,8 @@ function autoCenterOnUserLocation() {
         map.flyTo({
           center: [lng, lat],
           zoom: 12.1,
-          pitch: 58,
-          bearing: -25,
+          pitch: 0,
+          bearing: 0,
           duration: 1100,
         });
         const fc = aggregator.findForecastAtPoint(lng, lat);
