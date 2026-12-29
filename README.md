@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/store/feature-graphic.png" alt="AvyCast — 3D avalanche danger, slope by slope" width="100%" />
+</p>
+
+<p align="center">
   <img src="public/icon-192.png" alt="AvyCast" width="96" />
 </p>
 
@@ -15,22 +19,24 @@
 
 ---
 
-## Screenshots
+## Google Play Store Showcase
 
-<table>
+<table align="center">
   <tr>
-    <td align="center" width="72%">
-      <img src="docs/screenshots/desktop.png" alt="AvyCast desktop 3D map and Slope Attribution Inspector" width="100%" />
-      <br />
-      <sub><b>Desktop</b> — 3D per-slope danger overlay, SNOTEL pins, and Slope Attribution Inspector</sub>
-    </td>
-    <td align="center" width="28%">
-      <img src="docs/screenshots/mobile.png" alt="AvyCast Android 3D avalanche paths and Tools menu" width="100%" />
-      <br />
-      <sub><b>Android</b> — 3D Avalanche Paths (α ≥ 16°), separate Tools bar, and overlay controls</sub>
-    </td>
+    <td align="center" width="25%"><img src="docs/store/phone-1.png" alt="3D per-slope avalanche danger map" width="220" /></td>
+    <td align="center" width="25%"><img src="docs/store/phone-2.png" alt="Slope Attribution Inspector" width="220" /></td>
+    <td align="center" width="25%"><img src="docs/store/phone-3.png" alt="Avalanche paths and runouts overlay" width="220" /></td>
+    <td align="center" width="25%"><img src="docs/store/phone-4.png" alt="Uphill route planner with elevation profile" width="220" /></td>
   </tr>
 </table>
+
+## Desktop
+
+<p align="center">
+  <img src="docs/screenshots/desktop.png" alt="AvyCast desktop 3D map and Slope Attribution Inspector" width="100%" />
+  <br />
+  <sub>3D per-slope danger overlay, SNOTEL pins, and Slope Attribution Inspector</sub>
+</p>
 
 ---
 
