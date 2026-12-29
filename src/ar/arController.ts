@@ -11,6 +11,7 @@ import {
   buildArStationPins,
   buildArTerrainGrid,
   lookupArHit,
+  offsetMetersToLngLat,
   renderArTerrainFrame,
   type ArHitBuffer,
   type ArOverlayMode,
@@ -52,7 +53,9 @@ export class ArController {
 
   private useGps = true;
   private gpsCoords: { lat: number; lng: number } | null = null;
+  private customMapOrigin: { lat: number; lng: number } | null = null;
   private currentOrigin: { lat: number; lng: number } | null = null;
+  private minimapExpanded = false;
 
   private hasLiveOrientation = false;
   private rawHeadingDeg = 0;
@@ -76,13 +79,24 @@ export class ArController {
   private hudTargetEl!: HTMLElement;
   private hudStatusEl!: HTMLElement;
   private gpsToggleBtn!: HTMLButtonElement;
-  private overlayToggleBtn!: HTMLButtonElement;
+  private minimapWrapEl!: HTMLElement;
+  private minimapCanvas!: HTMLCanvasElement;
+  private minimapBaseCanvas: HTMLCanvasElement;
+  private minimapBaseGrid: ArTerrainGrid | null = null;
+  private minimapBaseMode: ArOverlayMode | null = null;
+  private bottomHudEl!: HTMLElement;
+  private bottomMinimizeBtn!: HTMLButtonElement;
+  private arLegendEl!: HTMLElement;
+  private bottomMinimized = false;
 
   constructor(deps: ArControllerDeps) {
     this.deps = deps;
     this.offscreen = document.createElement('canvas');
     this.offscreen.width = 260;
     this.offscreen.height = 150;
+    this.minimapBaseCanvas = document.createElement('canvas');
+    this.minimapBaseCanvas.width = 160;
+    this.minimapBaseCanvas.height = 160;
     this.buildDom();
   }
 
@@ -104,25 +118,61 @@ export class ArController {
 
       <div id="ar-hud-status" class="ar-status-banner">Initializing AR terrain &amp; sensors…</div>
 
+      <div id="ar-minimap-wrap" class="ar-minimap-wrap hidden" title="Tap to expand minimap &amp; move AR viewpoint">
+        <div class="ar-minimap-head">
+          <span>Tap map to move</span>
+          <button id="ar-minimap-close" class="close-btn" type="button" aria-label="Collapse minimap">×</button>
+        </div>
+        <div class="ar-minimap-stage">
+          <canvas id="ar-minimap" class="ar-minimap-canvas" width="320" height="320"></canvas>
+          <div class="ar-minimap-n">N</div>
+          <div class="ar-minimap-lbl">Expand ⤢</div>
+        </div>
+      </div>
+
       <div class="ar-crosshair" aria-hidden="true">
         <div class="ar-crosshair-ring"></div>
       </div>
       <div id="ar-hud-target" class="ar-target-pill">Aim at a mountain slope &amp; tap to inspect</div>
 
-      <div class="ar-bottom-hud glass-card">
-        <div class="ar-slider-row">
-          <label class="ar-slider-lbl">
-            <span>Danger Overlay</span>
-            <input id="ar-opacity-slider" type="range" min="0" max="100" value="52" />
-          </label>
-          <label class="ar-slider-lbl">
-            <span>Align Horizon (<span id="ar-cal-val">0°</span>)</span>
-            <input id="ar-cal-slider" type="range" min="-60" max="60" value="0" />
-          </label>
+      <div id="ar-bottom-hud" class="ar-bottom-hud glass-card">
+        <div class="ar-bottom-head">
+          <span class="dock-label" style="margin-bottom:0">3D Overlay</span>
+          <button id="ar-min-btn" class="mini-btn" type="button" aria-label="Minimize AR controls">Hide ▾</button>
         </div>
-        <div class="ar-bottom-actions">
-          <button id="ar-overlay-toggle" class="mini-btn active" type="button">Drape: Danger</button>
-          <button id="ar-inspect-center" class="mini-btn" type="button">Inspect Crosshair</button>
+        <div class="ar-bottom-body">
+          <div class="segmented ar-mode-switcher" id="ar-mode-switcher">
+            <button data-ar-mode="danger" class="active" type="button">Danger</button>
+            <button data-ar-mode="paths" type="button">Paths</button>
+            <button data-ar-mode="slope" type="button">Slope °</button>
+            <button data-ar-mode="aspect" type="button">Aspect</button>
+            <button data-ar-mode="zones" type="button">Zones</button>
+            <button data-ar-mode="off" type="button">Off</button>
+          </div>
+          <label class="slider-label">
+            <span>Opacity</span>
+            <input id="ar-opacity-slider" type="range" min="0" max="100" value="56" />
+          </label>
+          <div class="legend" id="ar-legend-bar">
+            <div class="legend-gradient"></div>
+            <div class="legend-labels">
+              <span>Low</span>
+              <span>Mod</span>
+              <span>Cons</span>
+              <span>High</span>
+              <span>Ext</span>
+            </div>
+          </div>
+
+          <div class="ar-settings-section">
+            <div class="ar-settings-head">
+              <span class="dock-label" style="margin-bottom:0">AR Settings</span>
+            </div>
+            <label class="slider-label">
+              <span>Align Horizon (<span id="ar-cal-val">0°</span>)</span>
+              <input id="ar-cal-slider" type="range" min="-60" max="60" value="0" />
+            </label>
+          </div>
         </div>
       </div>
     `;
@@ -133,7 +183,11 @@ export class ArController {
     this.hudTargetEl = this.deps.container.querySelector('#ar-hud-target') as HTMLElement;
     this.hudStatusEl = this.deps.container.querySelector('#ar-hud-status') as HTMLElement;
     this.gpsToggleBtn = this.deps.container.querySelector('#ar-gps-toggle') as HTMLButtonElement;
-    this.overlayToggleBtn = this.deps.container.querySelector('#ar-overlay-toggle') as HTMLButtonElement;
+    this.minimapWrapEl = this.deps.container.querySelector('#ar-minimap-wrap') as HTMLElement;
+    this.minimapCanvas = this.deps.container.querySelector('#ar-minimap') as HTMLCanvasElement;
+    this.bottomHudEl = this.deps.container.querySelector('#ar-bottom-hud') as HTMLElement;
+    this.bottomMinimizeBtn = this.deps.container.querySelector('#ar-min-btn') as HTMLButtonElement;
+    this.arLegendEl = this.deps.container.querySelector('#ar-legend-bar') as HTMLElement;
 
     this.deps.container
       .querySelector('#ar-exit-btn')
@@ -145,21 +199,56 @@ export class ArController {
       void this.refreshTerrainOrigin();
     });
 
-    this.overlayToggleBtn.addEventListener('click', () => {
-      if (this.overlayMode === 'danger') {
-        this.overlayMode = 'paths';
-        this.overlayToggleBtn.classList.add('active');
-        this.overlayToggleBtn.textContent = 'Drape: Avy Paths';
-      } else if (this.overlayMode === 'paths') {
-        this.overlayMode = 'off';
-        this.overlayToggleBtn.classList.remove('active');
-        this.overlayToggleBtn.textContent = 'Drape: OFF';
-      } else {
-        this.overlayMode = 'danger';
-        this.overlayToggleBtn.classList.add('active');
-        this.overlayToggleBtn.textContent = 'Drape: Danger';
-      }
+    this.bottomMinimizeBtn.addEventListener('click', () => {
+      this.bottomMinimized = !this.bottomMinimized;
+      this.bottomHudEl.classList.toggle('minimized', this.bottomMinimized);
+      this.bottomMinimizeBtn.textContent = this.bottomMinimized ? 'Layers ▴' : 'Hide ▾';
     });
+
+    this.deps.container
+      .querySelector('#ar-minimap-close')
+      ?.addEventListener('click', (e) => {
+        e.stopPropagation();
+        this.minimapExpanded = false;
+        this.minimapWrapEl.classList.remove('expanded');
+      });
+
+    this.minimapWrapEl.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (!this.minimapExpanded) {
+        this.minimapExpanded = true;
+        this.minimapWrapEl.classList.add('expanded');
+        return;
+      }
+      if (!this.grid || e.target !== this.minimapCanvas) return;
+      const rect = this.minimapCanvas.getBoundingClientRect();
+      const pxPerM = Math.max(1, Math.max(rect.width, rect.height)) / (2 * this.grid.radiusM);
+      const eastM = (e.clientX - (rect.left + rect.width * 0.5)) / pxPerM;
+      const northM = (rect.top + rect.height * 0.5 - e.clientY) / pxPerM;
+      const moved = offsetMetersToLngLat(
+        this.grid.originLat,
+        this.grid.originLng,
+        eastM,
+        northM
+      );
+      this.customMapOrigin = moved;
+      this.minimapExpanded = false;
+      this.minimapWrapEl.classList.remove('expanded');
+      void this.refreshTerrainOrigin(true);
+    });
+
+    this.deps.container
+      .querySelectorAll<HTMLButtonElement>('#ar-mode-switcher button')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const mode = btn.dataset.arMode as ArOverlayMode;
+          this.overlayMode = mode;
+          this.deps.container
+            .querySelectorAll('#ar-mode-switcher button')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+          this.updateArLegend();
+        });
+      });
 
     const opacitySlider = this.deps.container.querySelector(
       '#ar-opacity-slider'
@@ -174,10 +263,6 @@ export class ArController {
       this.headingOffsetDeg = Number(calSlider.value);
       calVal.textContent = `${this.headingOffsetDeg > 0 ? '+' : ''}${this.headingOffsetDeg}°`;
     });
-
-    this.deps.container
-      .querySelector('#ar-inspect-center')
-      ?.addEventListener('click', () => this.inspectAtNormalized(0.5, 0.5));
 
     // Tap to inspect slope, drag to pan/tilt manually
     this.canvasEl.addEventListener('pointerdown', (e) => {
@@ -215,6 +300,57 @@ export class ArController {
         this.inspectAtNormalized(nx, ny);
       }
     });
+  }
+
+  private updateArLegend() {
+    if (!this.arLegendEl) return;
+    if (this.overlayMode === 'off') {
+      this.arLegendEl.classList.add('hidden');
+      return;
+    }
+    this.arLegendEl.classList.remove('hidden');
+    if (this.overlayMode === 'paths') {
+      this.arLegendEl.innerHTML = `
+        <div class="legend-gradient" style="background:linear-gradient(90deg, #06b6d4 0%, #06b6d4 33%, #a855f7 34%, #a855f7 66%, #e11d48 67%, #e11d48 100%)"></div>
+        <div class="legend-labels">
+          <span style="color:#22d3ee">Runout α≥16°</span>
+          <span style="color:#c084fc">Track / Gully</span>
+          <span style="color:#fb7185">Start ≥30°</span>
+        </div>
+      `;
+    } else if (this.overlayMode === 'slope') {
+      this.arLegendEl.innerHTML = `
+        <div class="legend-gradient" style="background:linear-gradient(90deg, #eab308 0%, #f97316 35%, #ef4444 70%, #a855f7 100%)"></div>
+        <div class="legend-labels">
+          <span>27°</span>
+          <span>32°</span>
+          <span>38°</span>
+          <span>45°+</span>
+        </div>
+      `;
+    } else if (this.overlayMode === 'aspect') {
+      this.arLegendEl.innerHTML = `
+        <div class="legend-gradient" style="background:linear-gradient(90deg, #38bdf8 0%, #22c55e 25%, #f97316 50%, #a855f7 75%, #38bdf8 100%)"></div>
+        <div class="legend-labels">
+          <span>N</span>
+          <span>E</span>
+          <span>S</span>
+          <span>W</span>
+          <span>N</span>
+        </div>
+      `;
+    } else {
+      this.arLegendEl.innerHTML = `
+        <div class="legend-gradient"></div>
+        <div class="legend-labels">
+          <span>Low</span>
+          <span>Mod</span>
+          <span>Cons</span>
+          <span>High</span>
+          <span>Ext</span>
+        </div>
+      `;
+    }
   }
 
   private inspectAtNormalized(normX: number, normY: number) {
@@ -277,6 +413,9 @@ export class ArController {
     if (this.active) return;
     this.active = true;
     this.hasLiveOrientation = false;
+    this.customMapOrigin = null;
+    this.minimapExpanded = false;
+    this.minimapWrapEl.classList.remove('expanded');
     const center = this.deps.getMapCenter();
     this.rawHeadingDeg = normalizeDeg(center.bearing);
     this.rawPitchDeg = 4;
@@ -359,15 +498,16 @@ export class ArController {
     this.rafId = requestAnimationFrame(loop);
   }
 
-  private async refreshTerrainOrigin() {
+  private async refreshTerrainOrigin(force = false) {
     const center = this.deps.getMapCenter();
     const target =
       this.useGps && this.gpsCoords
         ? this.gpsCoords
-        : { lat: center.lat, lng: center.lng };
+        : this.customMapOrigin ?? { lat: center.lat, lng: center.lng };
 
     // Avoid rebuilding if moved < 120m
     if (
+      !force &&
       this.currentOrigin &&
       Math.hypot(
         (target.lat - this.currentOrigin.lat) * 111000,
@@ -444,6 +584,12 @@ export class ArController {
     if (!ctx) return;
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const isMapView = !(this.useGps && this.gpsCoords);
+    const showMapBackdrop = isMapView || !this.stream;
+    this.videoEl.style.opacity = showMapBackdrop ? '0' : '1';
+    this.minimapWrapEl.classList.toggle('hidden', !isMapView);
+
+    const route = this.deps.getPlannedRoute();
     this.hitBuffer = renderArTerrainFrame(
       ctx,
       this.offscreen,
@@ -451,10 +597,15 @@ export class ArController {
       pose,
       this.opacity,
       this.overlayMode,
-      this.deps.getPlannedRoute(),
+      route,
       this.stations,
-      dpr
+      dpr,
+      showMapBackdrop
     );
+
+    if (isMapView) {
+      this.renderMinimap(this.grid, pose, route);
+    }
 
     // Update live center-crosshair slope readout
     const centerHit = lookupArHit(this.grid, this.hitBuffer, 0.5, 0.5);
@@ -468,12 +619,136 @@ export class ArController {
       const asp = degreesToAspect(centerHit.aspectDeg);
       this.hudTargetEl.innerHTML = `<span style="display:inline-block;width:8px;height:8px;border-radius:50%;background:${color};margin-right:6px"></span><strong>${centerHit.dangerScore.toFixed(
         1
-      )}/5 ${DANGER_LABELS[lvl]}</strong> · ${Math.round(
+      )}/5 ${DANGER_LABELS[lvl]}</strong> · <strong>Slope ${Math.round(
         centerHit.slopeDeg
-      )}° ${asp} · ${Math.round(centerHit.elevationM)} m · ${distStr} · Tap to inspect`;
+      )}°</strong> (${asp}) · ${Math.round(centerHit.elevationM)} m · ${distStr}`;
     } else {
       this.hudTargetEl.textContent = 'Sky · Aim down at a slope & tap to inspect';
     }
+  }
+
+  private renderMinimap(
+    grid: ArTerrainGrid,
+    pose: ArPose,
+    route: PlannedRoute | null
+  ) {
+    const mc = this.minimapCanvas;
+    const ctx = mc.getContext('2d');
+    if (!ctx) return;
+
+    // Cache top-down satellite + active overlay bitmap when grid or mode changes
+    if (this.minimapBaseGrid !== grid || this.minimapBaseMode !== this.overlayMode) {
+      const sz = grid.size;
+      this.minimapBaseCanvas.width = sz;
+      this.minimapBaseCanvas.height = sz;
+      const bctx = this.minimapBaseCanvas.getContext('2d');
+      if (bctx) {
+        const img = bctx.createImageData(sz, sz);
+        const out = img.data;
+        const overlayBuf =
+          this.overlayMode === 'paths'
+            ? grid.pathsRgba
+            : this.overlayMode === 'slope'
+              ? grid.slopeRgba
+              : this.overlayMode === 'aspect'
+                ? grid.aspectRgba
+                : this.overlayMode === 'zones'
+                  ? grid.zonesRgba
+                  : this.overlayMode === 'danger'
+                    ? grid.rgba
+                    : null;
+        for (let i = 0; i < sz * sz; i++) {
+          const sp = i * 3;
+          const op = i * 4;
+          let r = grid.satRgb[sp];
+          let g = grid.satRgb[sp + 1];
+          let b = grid.satRgb[sp + 2];
+          if (overlayBuf) {
+            const a = (overlayBuf[op + 3] / 255) * 0.48;
+            r = Math.round(r * (1 - a) + overlayBuf[op] * a);
+            g = Math.round(g * (1 - a) + overlayBuf[op + 1] * a);
+            b = Math.round(b * (1 - a) + overlayBuf[op + 2] * a);
+          }
+          out[op] = r;
+          out[op + 1] = g;
+          out[op + 2] = b;
+          out[op + 3] = 255;
+        }
+        bctx.putImageData(img, 0, 0);
+      }
+      this.minimapBaseGrid = grid;
+      this.minimapBaseMode = this.overlayMode;
+    }
+
+    const targetW = this.minimapExpanded ? 440 : 224;
+    const targetH = this.minimapExpanded ? 330 : 224;
+    if (mc.width !== targetW || mc.height !== targetH) {
+      mc.width = targetW;
+      mc.height = targetH;
+    }
+
+    const w = mc.width;
+    const h = mc.height;
+    const cx = w * 0.5;
+    const cy = h * 0.5;
+    const coverSize = Math.max(w, h);
+    const pxPerM = coverSize / (2 * grid.radiusM);
+    ctx.clearRect(0, 0, w, h);
+    ctx.drawImage(
+      this.minimapBaseCanvas,
+      cx - coverSize * 0.5,
+      cy - coverSize * 0.5,
+      coverSize,
+      coverSize
+    );
+
+    // Draw planned route on minimap if present
+    if (route && route.points.length >= 2) {
+      ctx.save();
+      ctx.strokeStyle = '#4ade80';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      const cosLat = Math.max(0.05, Math.cos((grid.originLat * Math.PI) / 180));
+      for (let i = 0; i < route.points.length; i++) {
+        const pt = route.points[i];
+        const northM = (pt.lat - grid.originLat) * (Math.PI / 180) * 6371000;
+        const eastM = (pt.lng - grid.originLng) * (Math.PI / 180) * 6371000 * cosLat;
+        const mx = cx + eastM * pxPerM;
+        const my = cy - northM * pxPerM;
+        if (i === 0) ctx.moveTo(mx, my);
+        else ctx.lineTo(mx, my);
+      }
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Draw live viewing-direction FOV cone
+    const hRad = ((pose.headingDeg - 90) * Math.PI) / 180;
+    const halfFov = ((pose.vFovDeg * 0.55) * Math.PI) / 180;
+    const coneR = Math.min(w, h) * 0.44;
+    const grad = ctx.createRadialGradient(cx, cy, 4, cx, cy, coneR);
+    grad.addColorStop(0, 'rgba(56, 189, 248, 0.55)');
+    grad.addColorStop(1, 'rgba(56, 189, 248, 0.05)');
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.arc(cx, cy, coneR, hRad - halfFov, hRad + halfFov);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(125, 211, 252, 0.85)';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // Center "you are here" dot
+    ctx.beginPath();
+    ctx.arc(cx, cy, 6, 0, Math.PI * 2);
+    ctx.fillStyle = '#38bdf8';
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = '#ffffff';
+    ctx.stroke();
+    ctx.restore();
   }
 
   public stop(): void {

@@ -21,7 +21,36 @@ import {
   writeAvalanchePathPixel,
 } from '../terrain/runoutModel';
 
-export type ArOverlayMode = 'danger' | 'paths' | 'off';
+export type ArOverlayMode = 'danger' | 'paths' | 'slope' | 'aspect' | 'zones' | 'off';
+
+const ESRI_SAT_TILE_URL =
+  'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+
+async function fetchSatelliteTileRgba(
+  z: number,
+  x: number,
+  y: number
+): Promise<Uint8ClampedArray | null> {
+  try {
+    const url = ESRI_SAT_TILE_URL.replace('{z}', String(z))
+      .replace('{x}', String(x))
+      .replace('{y}', String(y));
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const bmp = await createImageBitmap(blob);
+    const canvas = document.createElement('canvas');
+    canvas.width = TILE_SIZE;
+    canvas.height = TILE_SIZE;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.drawImage(bmp, 0, 0, TILE_SIZE, TILE_SIZE);
+    bmp.close();
+    return ctx.getImageData(0, 0, TILE_SIZE, TILE_SIZE).data;
+  } catch {
+    return null;
+  }
+}
 
 const DEG2RAD = Math.PI / 180;
 const RAD2DEG = 180 / Math.PI;
@@ -44,8 +73,12 @@ export interface ArTerrainGrid {
   slope: Float32Array;
   aspect: Float32Array;
   danger: Float32Array;
+  satRgb: Uint8ClampedArray;
   rgba: Uint8ClampedArray;
   pathsRgba: Uint8ClampedArray;
+  slopeRgba: Uint8ClampedArray;
+  aspectRgba: Uint8ClampedArray;
+  zonesRgba: Uint8ClampedArray;
 }
 
 export interface ArHitSample {
@@ -181,6 +214,7 @@ export async function buildArTerrainGrid(
   const maxTy = Math.floor(br.y);
 
   const tileMap = new Map<string, Float32Array>();
+  const satTileMap = new Map<string, Uint8ClampedArray>();
   const fetches: Promise<void>[] = [];
   for (let ty = minTy; ty <= maxTy; ty++) {
     for (let tx = minTx; tx <= maxTx; tx++) {
@@ -189,12 +223,18 @@ export async function buildArTerrainGrid(
           if (g) tileMap.set(`${tx}/${ty}`, g);
         })
       );
+      fetches.push(
+        fetchSatelliteTileRgba(z, tx, ty).then((sat) => {
+          if (sat) satTileMap.set(`${tx}/${ty}`, sat);
+        })
+      );
     }
   }
   await Promise.all(fetches);
   if (tileMap.size === 0) return null;
 
   const elev = new Float32Array(size * size);
+  const satRgb = new Uint8ClampedArray(size * size * 3);
   const half = size * 0.5;
 
   for (let gy = 0; gy < size; gy++) {
@@ -205,14 +245,25 @@ export async function buildArTerrainGrid(
       const tf = lngLatToTileFloat(lng, lat, z);
       const tx = Math.floor(tf.x);
       const ty = Math.floor(tf.y);
-      const tile = tileMap.get(`${tx}/${ty}`);
-      if (!tile) {
-        elev[gy * size + gx] = 0;
-        continue;
-      }
+      const key = `${tx}/${ty}`;
+      const tile = tileMap.get(key);
       const px = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor((tf.x - tx) * TILE_SIZE)));
       const py = Math.min(TILE_SIZE - 1, Math.max(0, Math.floor((tf.y - ty) * TILE_SIZE)));
-      elev[gy * size + gx] = tile[py * TILE_SIZE + px];
+      const cellIdx = gy * size + gx;
+      elev[cellIdx] = tile ? tile[py * TILE_SIZE + px] : 0;
+
+      const sat = satTileMap.get(key);
+      const sOut = cellIdx * 3;
+      if (sat) {
+        const sp = (py * TILE_SIZE + px) * 4;
+        satRgb[sOut] = sat[sp];
+        satRgb[sOut + 1] = sat[sp + 1];
+        satRgb[sOut + 2] = sat[sp + 2];
+      } else {
+        satRgb[sOut] = 74;
+        satRgb[sOut + 1] = 88;
+        satRgb[sOut + 2] = 104;
+      }
     }
   }
 
@@ -220,8 +271,12 @@ export async function buildArTerrainGrid(
   const aspect = new Float32Array(size * size);
   const danger = new Float32Array(size * size);
   const rgba = new Uint8ClampedArray(size * size * 4);
+  const slopeRgba = new Uint8ClampedArray(size * size * 4);
+  const aspectRgba = new Uint8ClampedArray(size * size * 4);
+  const zonesRgba = new Uint8ClampedArray(size * size * 4);
   const demCellM = Math.max(cellM, metersPerPixel(originLat, z));
 
+  const zoneDangerScore = forecast ? forecast.overallDanger : 0;
   for (let gy = 0; gy < size; gy++) {
     for (let gx = 0; gx < size; gx++) {
       const idx = gy * size + gx;
@@ -236,6 +291,12 @@ export async function buildArTerrainGrid(
       );
       danger[idx] = ev.dangerScore;
       writePixelColor(rgba, idx * 4, 'danger', ev.dangerScore, res.slopeDeg, res.aspectDeg);
+      writePixelColor(slopeRgba, idx * 4, 'slope', ev.dangerScore, res.slopeDeg, res.aspectDeg);
+      writePixelColor(aspectRgba, idx * 4, 'aspect', ev.dangerScore, res.slopeDeg, res.aspectDeg);
+      if (zoneDangerScore > 0) {
+        writePixelColor(zonesRgba, idx * 4, 'danger', zoneDangerScore, 35, res.aspectDeg);
+        zonesRgba[idx * 4 + 3] = 140;
+      }
     }
   }
 
@@ -259,8 +320,12 @@ export async function buildArTerrainGrid(
     slope,
     aspect,
     danger,
+    satRgb,
     rgba,
     pathsRgba,
+    slopeRgba,
+    aspectRgba,
+    zonesRgba,
   };
 }
 
@@ -277,13 +342,34 @@ export function renderArTerrainFrame(
   overlayMode: ArOverlayMode,
   route: PlannedRoute | null,
   stations: ArStationPin[],
-  dpr = 1
+  dpr = 1,
+  showMapBackdrop = false
 ): ArHitBuffer {
   const width = ctx.canvas.width;
   const height = ctx.canvas.height;
   ctx.clearRect(0, 0, width, height);
+
+  if (showMapBackdrop) {
+    const sky = ctx.createLinearGradient(0, 0, 0, height);
+    sky.addColorStop(0, '#0b192c');
+    sky.addColorStop(0.45, '#1e3a5f');
+    sky.addColorStop(0.75, '#476582');
+    sky.addColorStop(1, '#1e293b');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, width, height);
+  }
+
   const showTerrainOverlay = overlayMode !== 'off';
-  const colorBuf = overlayMode === 'paths' ? grid.pathsRgba : grid.rgba;
+  const colorBuf =
+    overlayMode === 'paths'
+      ? grid.pathsRgba
+      : overlayMode === 'slope'
+        ? grid.slopeRgba
+        : overlayMode === 'aspect'
+          ? grid.aspectRgba
+          : overlayMode === 'zones'
+            ? grid.zonesRgba
+            : grid.rgba;
 
   const cols = offscreen.width;
   const rows = offscreen.height;
@@ -324,14 +410,34 @@ export function renderArTerrainFrame(
     while (dist < maxDist && yBuffer > 0) {
       const eastM = dirE * dist;
       const northM = dirN * dist;
-      const gx = Math.floor(halfSize + eastM / grid.cellM);
-      const gy = Math.floor(halfSize - northM / grid.cellM);
-      if (gx < 1 || gx >= grid.size - 1 || gy < 1 || gy >= grid.size - 1) {
+      const fx = halfSize + eastM / grid.cellM;
+      const fy = halfSize - northM / grid.cellM;
+      const gx = Math.floor(fx);
+      const gy = Math.floor(fy);
+      if (gx < 1 || gx >= grid.size - 2 || gy < 1 || gy >= grid.size - 2) {
         break;
       }
 
-      const cellIdx = gy * grid.size + gx;
-      const terrElev = grid.elev[cellIdx];
+      const tx = fx - gx;
+      const ty = fy - gy;
+      const itx = 1 - tx;
+      const ity = 1 - ty;
+      const w00 = itx * ity;
+      const w10 = tx * ity;
+      const w01 = itx * ty;
+      const w11 = tx * ty;
+
+      const i00 = gy * grid.size + gx;
+      const i10 = i00 + 1;
+      const i01 = i00 + grid.size;
+      const i11 = i01 + 1;
+
+      const cellIdx = i00;
+      const terrElev =
+        grid.elev[i00] * w00 +
+        grid.elev[i10] * w10 +
+        grid.elev[i01] * w01 +
+        grid.elev[i11] * w11;
       const upM = terrElev - grid.eyeElevM;
 
       // Exact perspective projection of this column sample
@@ -344,27 +450,59 @@ export function renderArTerrainFrame(
         if (screenY < yBuffer) {
           const yStart = Math.max(0, screenY);
           const yEnd = Math.min(rows, yBuffer);
-          const p = cellIdx * 4;
-          const cr = colorBuf[p];
-          const cg = colorBuf[p + 1];
-          const cb = colorBuf[p + 2];
-          const ca = colorBuf[p + 3];
+          const p00 = i00 * 4;
+          const p10 = i10 * 4;
+          const p01 = i01 * 4;
+          const p11 = i11 * 4;
+          const cr = Math.round(colorBuf[p00] * w00 + colorBuf[p10] * w10 + colorBuf[p01] * w01 + colorBuf[p11] * w11);
+          const cg = Math.round(colorBuf[p00 + 1] * w00 + colorBuf[p10 + 1] * w10 + colorBuf[p01 + 1] * w01 + colorBuf[p11 + 1] * w11);
+          const cb = Math.round(colorBuf[p00 + 2] * w00 + colorBuf[p10 + 2] * w10 + colorBuf[p01 + 2] * w01 + colorBuf[p11 + 2] * w11);
+          const ca = Math.round(colorBuf[p00 + 3] * w00 + colorBuf[p10 + 3] * w10 + colorBuf[p01 + 3] * w01 + colorBuf[p11 + 3] * w11);
           // Subtle distance haze attenuation
           const distFade = Math.max(0.35, 1 - dist / (maxDist * 1.15));
           const finalA = showTerrainOverlay
             ? Math.round(ca * opacityScale * distFade)
             : 0;
 
-          for (let y = yStart; y < yEnd; y++) {
-            const hIdx = y * cols + col;
-            hitBuffer.dist[hIdx] = dist;
-            hitBuffer.cellIdx[hIdx] = cellIdx;
-            if (finalA > 0) {
+          if (showMapBackdrop) {
+            const s00 = i00 * 3;
+            const s10 = i10 * 3;
+            const s01 = i01 * 3;
+            const s11 = i11 * 3;
+            const rawR = grid.satRgb[s00] * w00 + grid.satRgb[s10] * w10 + grid.satRgb[s01] * w01 + grid.satRgb[s11] * w11;
+            const rawG = grid.satRgb[s00 + 1] * w00 + grid.satRgb[s10 + 1] * w10 + grid.satRgb[s01 + 1] * w01 + grid.satRgb[s11 + 1] * w11;
+            const rawB = grid.satRgb[s00 + 2] * w00 + grid.satRgb[s10 + 2] * w10 + grid.satRgb[s01 + 2] * w01 + grid.satRgb[s11 + 2] * w11;
+            const haze = Math.min(0.42, (dist / maxDist) * 0.42);
+            const sr = Math.round(rawR * (1 - haze) + 115 * haze);
+            const sg = Math.round(rawG * (1 - haze) + 138 * haze);
+            const sb = Math.round(rawB * (1 - haze) + 162 * haze);
+            const aFrac = finalA / 255;
+            const invA = 1 - aFrac;
+            const outR = Math.round(sr * invA + cr * aFrac);
+            const outG = Math.round(sg * invA + cg * aFrac);
+            const outB = Math.round(sb * invA + cb * aFrac);
+            for (let y = yStart; y < yEnd; y++) {
+              const hIdx = y * cols + col;
+              hitBuffer.dist[hIdx] = dist;
+              hitBuffer.cellIdx[hIdx] = cellIdx;
               const outP = hIdx * 4;
-              pixels[outP] = cr;
-              pixels[outP + 1] = cg;
-              pixels[outP + 2] = cb;
-              pixels[outP + 3] = finalA;
+              pixels[outP] = outR;
+              pixels[outP + 1] = outG;
+              pixels[outP + 2] = outB;
+              pixels[outP + 3] = 255;
+            }
+          } else {
+            for (let y = yStart; y < yEnd; y++) {
+              const hIdx = y * cols + col;
+              hitBuffer.dist[hIdx] = dist;
+              hitBuffer.cellIdx[hIdx] = cellIdx;
+              if (finalA > 0) {
+                const outP = hIdx * 4;
+                pixels[outP] = cr;
+                pixels[outP + 1] = cg;
+                pixels[outP + 2] = cb;
+                pixels[outP + 3] = finalA;
+              }
             }
           }
           yBuffer = yStart;
@@ -372,12 +510,12 @@ export function renderArTerrainFrame(
         }
       }
 
-      // Adaptive step size: fine up close, faster at distance
-      dist += Math.max(grid.cellM * 0.85, dist * 0.022);
+      // Adaptive step size: fine up close for smooth bilinear terrain, faster at distance
+      dist += Math.max(grid.cellM * 0.35, dist * 0.014);
     }
   }
 
-  if (showTerrainOverlay) {
+  if (showTerrainOverlay || showMapBackdrop) {
     offCtx.putImageData(imgData, 0, 0);
     ctx.save();
     ctx.imageSmoothingEnabled = true;

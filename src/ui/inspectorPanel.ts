@@ -469,56 +469,58 @@ export function renderInspectorPanel(
   }
         </div>
       </div>
-      <div style="display:flex;gap:6px;align-items:center">
+      <div style="display:flex;gap:6px;align-items:center;flex-shrink:0">
         <button id="insp-route-btn" class="mini-btn" type="button" title="Plan uphill route from this point">Route from here</button>
         <button id="insp-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
       </div>
     </div>
 
-    <div class="metric-grid">
-      <div class="stat-box">
-        <div class="stat-val">${Math.round(insp.slopeDeg)}°</div>
-        <div class="stat-lbl">Slope Angle</div>
-      </div>
-      <div class="stat-box">
-        <div class="stat-val">${insp.aspectCardinal} · ${Math.round(
+    <div class="insp-body">
+      <div class="metric-grid">
+        <div class="stat-box">
+          <div class="stat-val">${Math.round(insp.slopeDeg)}°</div>
+          <div class="stat-lbl">Slope Angle</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val">${insp.aspectCardinal} · ${Math.round(
     insp.aspectDeg
   )}°</div>
-        <div class="stat-lbl">Aspect</div>
+          <div class="stat-lbl">Aspect</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val">${Math.round(insp.elevationM)} m</div>
+          <div class="stat-lbl">${elevFt.toLocaleString()} ft</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val">×${insp.steepnessMultiplier.toFixed(2)}</div>
+          <div class="stat-lbl">Terrain Mult</div>
+        </div>
       </div>
-      <div class="stat-box">
-        <div class="stat-val">${Math.round(insp.elevationM)} m</div>
-        <div class="stat-lbl">${elevFt.toLocaleString()} ft</div>
+
+      <div class="section-block">
+        <div class="section-title"><span>Why This Slope Has This Rating</span></div>
+        <div class="factor-list">${factorsHtml}</div>
       </div>
-      <div class="stat-box">
-        <div class="stat-val">×${insp.steepnessMultiplier.toFixed(2)}</div>
-        <div class="stat-lbl">Terrain Mult</div>
+
+      ${renderRunoutBlock(insp.runout)}
+
+      <div class="section-block">
+        <div class="section-title">
+          <span>Avalanche Problems &amp; Aspect Rose</span>
+          <span style="font-size:10px;color:#38bdf8">● = this slope</span>
+        </div>
+        ${problemsHtml}
       </div>
+
+      ${warningHtml}
+      ${bulletinHtml}
+      ${mediaHtml}
+      ${nearbyAvysHtml}
+      ${weatherHtml}
+      ${snowobsHtml}
+      ${snotelHtml}
+      ${obsHtml}
     </div>
-
-    <div class="section-block">
-      <div class="section-title"><span>Why This Slope Has This Rating</span></div>
-      <div class="factor-list">${factorsHtml}</div>
-    </div>
-
-    ${renderRunoutBlock(insp.runout)}
-
-    <div class="section-block">
-      <div class="section-title">
-        <span>Avalanche Problems &amp; Aspect Rose</span>
-        <span style="font-size:10px;color:#38bdf8">● = this slope</span>
-      </div>
-      ${problemsHtml}
-    </div>
-
-    ${warningHtml}
-    ${bulletinHtml}
-    ${mediaHtml}
-    ${nearbyAvysHtml}
-    ${weatherHtml}
-    ${snowobsHtml}
-    ${snotelHtml}
-    ${obsHtml}
   `;
 
   container.classList.remove('hidden');

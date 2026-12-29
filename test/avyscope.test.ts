@@ -382,8 +382,12 @@ describe('AR camera projection & tap hit-testing', () => {
       slope,
       aspect,
       danger,
+      satRgb: new Uint8ClampedArray(size * size * 3),
       rgba: new Uint8ClampedArray(size * size * 4),
       pathsRgba: new Uint8ClampedArray(size * size * 4),
+      slopeRgba: new Uint8ClampedArray(size * size * 4),
+      aspectRgba: new Uint8ClampedArray(size * size * 4),
+      zonesRgba: new Uint8ClampedArray(size * size * 4),
     };
     const hitBuffer: ArHitBuffer = {
       cols: 10,

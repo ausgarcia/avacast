@@ -479,8 +479,10 @@ map.on('load', () => {
       .setLngLat(coords)
       .setHTML(
         `<div style="font-size:12px">
-          <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
-          <div style="font-weight:700;margin:2px 0">${props.name} (${props.state})</div>
+          <div style="padding-right:38px">
+            <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+            <div style="font-weight:700;margin:2px 0">${props.name} (${props.state})</div>
+          </div>
           <div style="color:#94a3b8;font-size:11px">Elev ${props.elevationM} m · Loading live reading…</div>
         </div>`
       )
@@ -494,14 +496,16 @@ map.on('load', () => {
     );
     if (!reading) {
       popup.setHTML(
-        `<div style="font-size:12px"><strong>${props.name}</strong><div style="color:#94a3b8">No recent SNOTEL telemetry available.</div></div>`
+        `<div style="font-size:12px"><div style="padding-right:38px"><strong>${props.name}</strong></div><div style="color:#94a3b8;margin-top:4px">No recent SNOTEL telemetry available.</div></div>`
       );
       return;
     }
     popup.setHTML(
-      `<div style="font-size:12px;min-width:190px">
-        <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
-        <div style="font-weight:700;margin:2px 0">${reading.name} (${reading.state})</div>
+      `<div style="font-size:12px;min-width:210px">
+        <div style="padding-right:38px">
+          <div style="font-size:10px;color:#38bdf8;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Direct USDA SNOTEL Telemetry</div>
+          <div style="font-weight:700;margin:2px 0">${reading.name} (${reading.state})</div>
+        </div>
         <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">Elev ${reading.elevationM} m · ${reading.date}</div>
         <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;text-align:center">
           <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
@@ -580,9 +584,11 @@ map.on('load', () => {
     new maplibregl.Popup({ offset: 12 })
       .setLngLat(coords)
       .setHTML(
-        `<div style="font-size:12px;min-width:210px">
-          <div style="font-size:10px;color:#10b981;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Avy / Snowobs Telemetry (${String(p.source || '').toUpperCase()})</div>
-          <div style="font-weight:700;margin:2px 0">${String(p.name || 'Station')}</div>
+        `<div style="font-size:12px;min-width:220px">
+          <div style="padding-right:38px">
+            <div style="font-size:10px;color:#10b981;font-weight:700;text-transform:uppercase;letter-spacing:0.06em">Avy / Snowobs Telemetry (${String(p.source || '').toUpperCase()})</div>
+            <div style="font-weight:700;margin:2px 0">${String(p.name || 'Station')}</div>
+          </div>
           <div style="color:#94a3b8;font-size:11px;margin-bottom:6px">${String(p.centerId || '')} · Elev ${val('elevationM') ?? '—'} m${dt ? ` · ${dt}` : ''}</div>
           <div style="display:grid;grid-template-columns:repeat(2,1fr);gap:6px;text-align:center">
             <div style="background:rgba(2,6,23,0.6);padding:4px 6px;border-radius:6px">
@@ -654,12 +660,14 @@ map.on('load', () => {
       s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
     const renderPopupHtml = (imageUrls: string[], summaryText: string, loadingPhotos: boolean) => `
-      <div style="font-family:system-ui,sans-serif;color:#f1f5f9;min-width:210px;max-width:260px">
-        <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:3px">
-          <span style="font-size:10px;font-weight:700;color:#fda4af;text-transform:uppercase">${escHtml(report.sourceLabel)}</span>
-          <span style="font-size:10px;color:#94a3b8">${escHtml(report.date ? report.date.slice(0, 10) : '')}</span>
+      <div style="font-family:system-ui,sans-serif;color:#f1f5f9;min-width:220px;max-width:265px">
+        <div style="padding-right:38px">
+          <div style="display:flex;align-items:center;gap:6px;margin-bottom:3px;flex-wrap:wrap">
+            <span style="font-size:10px;font-weight:700;color:#fda4af;text-transform:uppercase">${escHtml(report.sourceLabel)}</span>
+            <span style="font-size:10px;color:#94a3b8">${escHtml(report.date ? report.date.slice(0, 10) : '')}</span>
+          </div>
+          <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escHtml(report.title)}</div>
         </div>
-        <div style="font-weight:700;font-size:13px;margin-bottom:2px">${escHtml(report.title)}</div>
         <div style="font-size:11px;color:#94a3b8;margin-bottom:6px">${escHtml(report.region)} · ${escHtml(report.author)}</div>
         <div style="font-size:11px;color:#e2e8f0;line-height:1.4;margin-bottom:6px">${escHtml(summaryText)}</div>
         ${
@@ -743,9 +751,17 @@ function renderSourcesUI() {
       : `Layers (${totalZones})`;
 
   sourcesPopover.innerHTML = `
+    <div class="popover-sticky-head">
+      <div>
+        <strong style="font-size:13px">Layers &amp; Sources</strong>
+        <div style="font-size:10px;color:#94a3b8">Independent direct-data toggles</div>
+      </div>
+      <button id="sources-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
+
+    <div class="popover-body">
     <div class="popover-head">
       <strong>Direct Data Layers</strong>
-      <span style="font-size:10px;color:#94a3b8">Independent toggles</span>
     </div>
 
     <label class="layer-toggle">
@@ -829,7 +845,14 @@ function renderSourcesUI() {
         })
         .join('')}
     </div>
+    </div>
   `;
+
+  sourcesPopover
+    .querySelector('#sources-close-btn')
+    ?.addEventListener('click', () => {
+      sourcesPopover.classList.add('hidden');
+    });
 
   sourcesPopover
     .querySelectorAll<HTMLInputElement>('[data-layer]')
