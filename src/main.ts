@@ -71,7 +71,7 @@ const aggregator = new AvalancheAggregator();
 let overlayMode: OverlayMode = 'danger';
 let tileVersion = 1;
 let overlayOpacity = 0.78;
-let terrainExaggeration = 1.3;
+let terrainExaggeration = 1.0;
 let refreshTimer: number | null = null;
 
 // Independent direct-data layer visibility flags
@@ -1247,7 +1247,11 @@ opacitySlider.addEventListener('input', () => {
 });
 
 terrainBtn.addEventListener('click', () => {
-  if (terrainExaggeration === 1.3) {
+  if (terrainExaggeration === 1.0) {
+    terrainExaggeration = 1.3;
+    terrainBtn.textContent = '3D: 1.3×';
+    map.setTerrain({ source: 'terrain-dem', exaggeration: 1.3 });
+  } else if (terrainExaggeration === 1.3) {
     terrainExaggeration = 1.8;
     terrainBtn.textContent = '3D: 1.8×';
     map.setTerrain({ source: 'terrain-dem', exaggeration: 1.8 });
@@ -1258,10 +1262,10 @@ terrainBtn.addEventListener('click', () => {
     map.setTerrain(null);
     map.easeTo({ pitch: 0 });
   } else {
-    terrainExaggeration = 1.3;
-    terrainBtn.textContent = '3D: 1.3×';
+    terrainExaggeration = 1.0;
+    terrainBtn.textContent = '3D: 1×';
     terrainBtn.classList.add('active');
-    map.setTerrain({ source: 'terrain-dem', exaggeration: 1.3 });
+    map.setTerrain({ source: 'terrain-dem', exaggeration: 1.0 });
     map.easeTo({ pitch: 58 });
   }
 });
