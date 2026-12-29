@@ -68,6 +68,14 @@ export class ArController {
   private offscreen: HTMLCanvasElement;
 
   private useGps = true;
+  private viewMode: 'gps' | 'map' | 'clino' = 'gps';
+  private clinoSubMode: 'sight' | 'edge' | 'flat' = 'sight';
+  private clinoZeroOffsetDeg = 0;
+  private clinoLockedDeg: number | null = null;
+  private clinoLockedAspect: string | null = null;
+  private rawBetaDeg = 90;
+  private rawGammaDeg = 0;
+  private lastDemSlopeDeg: number | null = null;
   private gpsCoords: { lat: number; lng: number } | null = null;
   private gpsError: string | null = null;
   private customMapOrigin: { lat: number; lng: number } | null = null;
@@ -117,11 +125,23 @@ export class ArController {
   private bottomHudEl!: HTMLElement;
   private bottomMinimizeBtn!: HTMLButtonElement;
   private arLegendEl!: HTMLElement;
+  private crosshairEl!: HTMLElement;
+  private clinoStageEl!: HTMLElement;
+  private clinoLineEl!: HTMLElement;
+  private clinoReadoutEl!: HTMLElement;
+  private clinoDegEl!: HTMLElement;
+  private clinoBandEl!: HTMLElement;
+  private clinoMetaEl!: HTMLElement;
+  private clinoDockEl!: HTMLElement;
+  private clinoHoldBtn!: HTMLButtonElement;
+  private arOverlayBodyEl!: HTMLElement;
+  private arBottomHeadTitleEl!: HTMLElement;
   private bottomMinimized = false;
 
   constructor(deps: ArControllerDeps) {
     this.deps = deps;
     this.useGps = this.loadSavedMode();
+    this.viewMode = this.useGps ? 'gps' : 'map';
     this.offscreen = document.createElement('canvas');
     this.offscreen.width = 260;
     this.offscreen.height = 150;
@@ -151,23 +171,44 @@ export class ArController {
   }
 
   private syncModeSwitchUi() {
-    this.modeSwitchEl.classList.toggle('is-map', !this.useGps);
+    this.modeSwitchEl.dataset.active = this.viewMode;
+    this.modeSwitchEl.classList.toggle('is-map', this.viewMode === 'map');
     this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
-      const isActive = (btn.dataset.locMode === 'gps') === this.useGps;
+      const isActive = btn.dataset.locMode === this.viewMode;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
     });
+    const isClino = this.viewMode === 'clino';
+    if (this.clinoStageEl) this.clinoStageEl.classList.toggle('hidden', !isClino);
+    if (this.clinoDockEl) this.clinoDockEl.classList.toggle('hidden', !isClino);
+    if (this.arOverlayBodyEl) this.arOverlayBodyEl.classList.toggle('hidden', isClino);
+    if (this.crosshairEl) this.crosshairEl.classList.toggle('hidden', isClino);
+    if (this.hudTargetEl) this.hudTargetEl.classList.toggle('hidden', isClino);
+    if (this.minimapWrapEl && isClino) this.minimapWrapEl.classList.add('hidden');
+    if (this.arBottomHeadTitleEl) {
+      this.arBottomHeadTitleEl.textContent = isClino ? 'Inclinometer (Offline)' : '3D Overlay';
+    }
+    if (this.bottomMinimizeBtn) {
+      this.bottomMinimizeBtn.classList.toggle('hidden', isClino);
+      if (isClino && this.bottomMinimized) {
+        this.bottomMinimized = false;
+        this.bottomHudEl.classList.remove('minimized');
+      }
+    }
   }
 
-  private showModeToast(useGps: boolean) {
+  private showModeToast(mode: 'gps' | 'map' | 'clino') {
     if (this.modeToastTimer !== null) {
       window.clearTimeout(this.modeToastTimer);
       this.modeToastTimer = null;
     }
-    this.modeToastEl.innerHTML = useGps
-      ? '<strong>GPS Mode</strong> — Look through your camera at the terrain around you.'
-      : '<strong>Map Mode</strong> — Preview remote terrain or inspect your route from any viewpoint.';
-    this.modeToastEl.classList.toggle('for-map', !useGps);
+    this.modeToastEl.innerHTML =
+      mode === 'gps'
+        ? '<strong>GPS Mode</strong> — Look through your camera at the terrain around you.'
+        : mode === 'map'
+          ? '<strong>Map Mode</strong> — Preview remote terrain or inspect your route from any viewpoint.'
+          : '<strong>Inclinometer</strong> — 100% offline hardware slope meter for local micro-terrain.';
+    this.modeToastEl.classList.toggle('for-map', mode === 'map');
     this.modeToastEl.classList.remove('hidden');
     this.modeToastTimer = window.setTimeout(() => {
       this.modeToastEl.classList.add('hidden');
@@ -183,15 +224,16 @@ export class ArController {
       <div class="ar-top-hud">
         <div class="ar-pill">
           <span class="ar-live-dot"></span>
-          <span id="ar-hud-heading">N · 000° · Pitch +4°</span>
+          <span id="ar-hud-heading">N · 000°</span>
         </div>
         <div class="ar-top-actions">
-          <div id="ar-mode-toggle" class="ar-mode-switch" role="group" aria-label="AR location mode">
+          <div id="ar-mode-toggle" class="ar-mode-switch three-way" data-active="gps" role="group" aria-label="AR mode">
             <div class="ar-mode-thumb" aria-hidden="true"></div>
             <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
             <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
+            <button type="button" data-loc-mode="clino" class="ar-mode-opt">Clino</button>
           </div>
-          <button id="ar-exit-btn" class="ar-btn ar-exit" type="button">Exit AR</button>
+          <button id="ar-exit-btn" class="ar-btn ar-exit" type="button">Exit</button>
         </div>
       </div>
 
@@ -214,17 +256,40 @@ export class ArController {
         </div>
       </div>
 
-      <div class="ar-crosshair" aria-hidden="true">
+      <div id="ar-crosshair" class="ar-crosshair" aria-hidden="true">
         <div class="ar-crosshair-ring"></div>
       </div>
       <div id="ar-hud-target" class="ar-target-pill">Aim at a mountain slope &amp; tap to inspect</div>
 
+      <div id="ar-clino-stage" class="ar-clino-stage hidden">
+        <div class="ar-clino-ring">
+          <div class="ar-clino-horiz"></div>
+          <div id="ar-clino-line" class="ar-clino-line"></div>
+          <div id="ar-clino-readout" class="ar-clino-readout band-low">
+            <div id="ar-clino-deg" class="ar-clino-deg">0°</div>
+            <div id="ar-clino-band" class="ar-clino-band">Low Angle (&lt;25°)</div>
+            <div id="ar-clino-meta" class="ar-clino-meta">Aspect N 000° · Offline sensor</div>
+          </div>
+        </div>
+      </div>
+
       <div id="ar-bottom-hud" class="ar-bottom-hud glass-card">
         <div class="ar-bottom-head">
-          <span class="dock-label" style="margin-bottom:0">3D Overlay</span>
+          <span id="ar-bottom-head-title" class="dock-label" style="margin-bottom:0">3D Overlay</span>
           <button id="ar-min-btn" class="mini-btn" type="button" aria-label="Minimize AR controls">Hide ▾</button>
         </div>
-        <div class="ar-bottom-body">
+        <div id="ar-clino-dock" class="ar-clino-dock hidden">
+          <div class="ar-clino-modes" id="ar-clino-modes">
+            <button type="button" data-clino-mode="sight" class="active">Camera Sight</button>
+            <button type="button" data-clino-mode="edge">Phone Edge</button>
+            <button type="button" data-clino-mode="flat">Lay on Skis</button>
+          </div>
+          <div class="ar-clino-actions">
+            <button id="ar-clino-hold-btn" class="ar-clino-hold-btn" type="button">Hold / Lock Angle</button>
+            <button id="ar-clino-cal-btn" class="ar-clino-cal-btn" type="button">Zero Cal</button>
+          </div>
+        </div>
+        <div id="ar-overlay-body" class="ar-bottom-body">
           <div class="segmented ar-mode-switcher" id="ar-mode-switcher">
             <button data-ar-mode="danger" class="active" type="button">Danger</button>
             <button data-ar-mode="paths" type="button">Paths</button>
@@ -273,6 +338,17 @@ export class ArController {
     this.bottomHudEl = this.deps.container.querySelector('#ar-bottom-hud') as HTMLElement;
     this.bottomMinimizeBtn = this.deps.container.querySelector('#ar-min-btn') as HTMLButtonElement;
     this.arLegendEl = this.deps.container.querySelector('#ar-legend-bar') as HTMLElement;
+    this.crosshairEl = this.deps.container.querySelector('#ar-crosshair') as HTMLElement;
+    this.clinoStageEl = this.deps.container.querySelector('#ar-clino-stage') as HTMLElement;
+    this.clinoLineEl = this.deps.container.querySelector('#ar-clino-line') as HTMLElement;
+    this.clinoReadoutEl = this.deps.container.querySelector('#ar-clino-readout') as HTMLElement;
+    this.clinoDegEl = this.deps.container.querySelector('#ar-clino-deg') as HTMLElement;
+    this.clinoBandEl = this.deps.container.querySelector('#ar-clino-band') as HTMLElement;
+    this.clinoMetaEl = this.deps.container.querySelector('#ar-clino-meta') as HTMLElement;
+    this.clinoDockEl = this.deps.container.querySelector('#ar-clino-dock') as HTMLElement;
+    this.clinoHoldBtn = this.deps.container.querySelector('#ar-clino-hold-btn') as HTMLButtonElement;
+    this.arOverlayBodyEl = this.deps.container.querySelector('#ar-overlay-body') as HTMLElement;
+    this.arBottomHeadTitleEl = this.deps.container.querySelector('#ar-bottom-head-title') as HTMLElement;
 
     this.deps.container
       .querySelector('#ar-exit-btn')
@@ -280,19 +356,63 @@ export class ArController {
 
     this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextGps = btn.dataset.locMode === 'gps';
-        if (nextGps === this.useGps) {
-          this.showModeToast(this.useGps);
+        const nextMode = (btn.dataset.locMode as 'gps' | 'map' | 'clino') || 'gps';
+        if (nextMode === this.viewMode) {
+          this.showModeToast(nextMode);
           return;
         }
-        this.useGps = nextGps;
-        this.saveMode(this.useGps);
+        this.viewMode = nextMode;
+        if (nextMode === 'gps' || nextMode === 'map') {
+          this.useGps = nextMode === 'gps';
+          this.saveMode(this.useGps);
+          this.minimapExpanded = false;
+          this.minimapWrapEl.classList.remove('expanded');
+          void this.refreshTerrainOrigin(true);
+        } else {
+          this.setStatus('Inclinometer active · Sight along slope or lay phone flat on skis');
+        }
         this.syncModeSwitchUi();
-        this.minimapExpanded = false;
-        this.minimapWrapEl.classList.remove('expanded');
-        this.showModeToast(this.useGps);
-        void this.refreshTerrainOrigin(true);
+        this.showModeToast(nextMode);
       });
+    });
+
+    this.deps.container
+      .querySelectorAll<HTMLButtonElement>('#ar-clino-modes button')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = (btn.dataset.clinoMode as 'sight' | 'edge' | 'flat') || 'sight';
+          this.clinoSubMode = m;
+          this.clinoLockedDeg = null;
+          this.clinoHoldBtn.classList.remove('locked');
+          this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
+          this.deps.container
+            .querySelectorAll('#ar-clino-modes button')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+        });
+      });
+
+    this.clinoHoldBtn.addEventListener('click', () => {
+      if (this.clinoLockedDeg !== null) {
+        this.clinoLockedDeg = null;
+        this.clinoLockedAspect = null;
+        this.clinoHoldBtn.classList.remove('locked');
+        this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
+      } else {
+        const raw = this.computeCurrentClinoDeg();
+        const heading = normalizeDeg(this.rawHeadingDeg + this.headingOffsetDeg);
+        this.clinoLockedDeg = raw;
+        this.clinoLockedAspect = `${degreesToAspect(heading)} ${String(Math.round(heading)).padStart(3, '0')}°`;
+        this.clinoHoldBtn.classList.add('locked');
+        this.clinoHoldBtn.textContent = `Locked (${Math.round(raw)}°) · Tap to Resume`;
+      }
+    });
+
+    this.deps.container.querySelector('#ar-clino-cal-btn')?.addEventListener('click', () => {
+      const uncal = this.computeUncalibratedClinoDeg();
+      this.clinoZeroOffsetDeg = uncal;
+      this.clinoLockedDeg = null;
+      this.clinoHoldBtn.classList.remove('locked');
+      this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
     });
 
     this.modeToastEl.addEventListener('click', () => {
@@ -597,6 +717,8 @@ export class ArController {
       // Project rear-camera forward axis (0, 0, -1) into ENU world frame via Z-X'-Y'' matrix
       // to avoid Euler alpha gimbal-lock flips when holding the phone upright (beta ≈ 90°).
       const deg2rad = Math.PI / 180;
+      this.rawBetaDeg = ev.beta;
+      this.rawGammaDeg = ev.gamma;
       const a = ev.alpha * deg2rad;
       const b = ev.beta * deg2rad;
       const g = ev.gamma * deg2rad;
@@ -655,6 +777,7 @@ export class ArController {
     if (this.active) return;
     this.active = true;
     this.useGps = this.loadSavedMode();
+    this.viewMode = this.useGps ? 'gps' : 'map';
     this.syncModeSwitchUi();
     this.hasLiveOrientation = false;
     this.hasAbsoluteOrientation = false;
@@ -838,16 +961,41 @@ export class ArController {
 
     const cardinal = degreesToAspect(pose.headingDeg);
     const hStr = String(Math.round(pose.headingDeg)).padStart(3, '0');
-    const pSign = pose.pitchDeg >= 0 ? '+' : '';
-    this.hudHeadingEl.textContent = `${cardinal} · ${hStr}° · Pitch ${pSign}${Math.round(
-      pose.pitchDeg
-    )}°`;
+    this.hudHeadingEl.textContent = `${cardinal} · ${hStr}°`;
 
     const ctx = this.canvasEl.getContext('2d');
     if (!ctx) return;
 
+    if (this.viewMode === 'clino') {
+      const useCam = this.clinoSubMode === 'sight' && Boolean(this.stream);
+      this.videoEl.style.opacity = useCam ? '1' : '0';
+      ctx.clearRect(0, 0, this.canvasEl.width, this.canvasEl.height);
+      if (!useCam) {
+        ctx.fillStyle = '#0b1120';
+        ctx.fillRect(0, 0, this.canvasEl.width, this.canvasEl.height);
+      }
+      const deg = this.clinoLockedDeg !== null ? this.clinoLockedDeg : this.computeCurrentClinoDeg();
+      const rounded = Math.round(deg);
+      const band =
+        rounded < 25
+          ? { cls: 'band-low', label: 'Low Angle (<25°)' }
+          : rounded < 30
+            ? { cls: 'band-caution', label: 'Caution (25°–29°)' }
+            : rounded <= 45
+              ? { cls: 'band-prime', label: 'Prime Slab Zone (30°–45°)' }
+              : { cls: 'band-extreme', label: 'Extreme / Sluffing (>45°)' };
+      this.clinoReadoutEl.className = `ar-clino-readout ${band.cls}`;
+      this.clinoDegEl.textContent = `${rounded}°`;
+      this.clinoBandEl.textContent = this.clinoLockedDeg !== null ? `LOCKED · ${band.label}` : band.label;
+      const aspLabel = this.clinoLockedAspect ?? `${cardinal} ${hStr}°`;
+      const demNote = this.lastDemSlopeDeg !== null ? ` · DEM ${Math.round(this.lastDemSlopeDeg)}°` : '';
+      this.clinoMetaEl.textContent = `Aspect ${aspLabel}${demNote}`;
+      this.clinoLineEl.style.transform = `rotate(${-deg.toFixed(1)}deg)`;
+      return;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const isMapView = !this.useGps;
+    const isMapView = this.viewMode === 'map';
     const showMapBackdrop = isMapView || !this.stream;
     this.videoEl.style.opacity = showMapBackdrop ? '0' : '1';
     this.minimapWrapEl.classList.toggle('hidden', !isMapView);
@@ -878,6 +1026,7 @@ export class ArController {
     // Update live center-crosshair slope readout
     const centerHit = lookupArHit(this.grid, this.hitBuffer, 0.5, 0.5);
     if (centerHit) {
+      this.lastDemSlopeDeg = centerHit.slopeDeg;
       const lvl = scoreToLevel(centerHit.dangerScore);
       const color = DANGER_COLORS[lvl];
       const distStr =
@@ -1153,5 +1302,22 @@ export class ArController {
     }
     this.deps.container.classList.add('hidden');
     this.deps.onExit();
+  }
+
+  private computeUncalibratedClinoDeg(): number {
+    if (this.clinoSubMode === 'flat') {
+      if (this.hasLiveOrientation) {
+        const bRad = (this.rawBetaDeg * Math.PI) / 180;
+        const gRad = (this.rawGammaDeg * Math.PI) / 180;
+        const cosTilt = Math.min(1, Math.max(0, Math.abs(Math.cos(bRad) * Math.cos(gRad))));
+        return (Math.acos(cosTilt) * 180) / Math.PI;
+      }
+      return Math.min(90, Math.abs(this.rawPitchDeg));
+    }
+    return Math.min(90, Math.abs(this.rawPitchDeg));
+  }
+
+  private computeCurrentClinoDeg(): number {
+    return Math.max(0, Math.min(90, Math.abs(this.computeUncalibratedClinoDeg() - this.clinoZeroOffsetDeg)));
   }
 }

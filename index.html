@@ -15,21 +15,25 @@
     <div id="app">
       <div id="map"></div>
 
-      <!-- Unified Top Header Card (A1: 3-Column Hairline Segmented Toolbar + Integrated Search) -->
+      <!-- Unified Top Header Card (4-Column Hairline Segmented Toolbar + Integrated Search) -->
       <header class="top-bar">
         <div class="unified-header glass-card">
           <div class="upper-toolbar" role="toolbar" aria-label="AvyCast Tools &amp; Sources">
+            <button id="sources-btn" class="seg-action toolbar-sources-btn" type="button" title="Layers &amp; Data Sources">
+              <span id="sources-badge" class="status-dot loading"></span>
+              <span id="sources-text">Layers</span>
+            </button>
             <button id="route-mode-btn" class="seg-action route-btn" type="button" title="Safe Uphill Route Planner">
               <svg class="seg-ic" viewBox="0 0 24 24" fill="none" stroke="#38bdf8" stroke-width="2.2" aria-hidden="true"><path d="M4 19l5-10 4 5 3-6 4 11"/></svg>
               <span>Uphill</span>
             </button>
-            <button id="ar-mode-btn" class="seg-action ar-launch-btn" type="button" title="Augmented Reality Camera Overlay">
-              <svg class="seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="3"/></svg>
-              <span>AR View</span>
+            <button id="offline-mode-btn" class="seg-action offline-btn" type="button" title="Offline Areas &amp; Auto-Sync Reports">
+              <span id="offline-badge" class="status-dot offline-idle"></span>
+              <span>Offline</span>
             </button>
-            <button id="sources-btn" class="seg-action toolbar-sources-btn" type="button" title="Layers &amp; Data Sources">
-              <span id="sources-badge" class="status-dot loading"></span>
-              <span id="sources-text">Loading…</span>
+            <button id="ar-mode-btn" class="seg-action ar-launch-btn" type="button" title="Augmented Reality &amp; Inclinometer">
+              <svg class="seg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M3 8V5a2 2 0 0 1 2-2h3M21 8V5a2 2 0 0 0-2-2h-3M3 16v3a2 2 0 0 0 2 2h3M21 16v3a2 2 0 0 1-2 2h-3"/><circle cx="12" cy="12" r="3"/></svg>
+              <span>AR</span>
             </button>
           </div>
 
@@ -86,6 +90,14 @@
 
       <!-- Route Planner Card -->
       <section id="route-panel" class="glass-card route-panel hidden"></section>
+
+      <!-- Offline Area Selection Frame & Manager Sheet (O2: Top-Down Map Framing) -->
+      <div id="offline-frame-overlay" class="offline-frame-overlay hidden" aria-hidden="true">
+        <div id="offline-frame-box" class="offline-frame-box">
+          <div id="offline-frame-tag" class="offline-frame-tag">Pan &amp; zoom top-down to frame area</div>
+        </div>
+      </div>
+      <section id="offline-panel" class="glass-card offline-panel hidden" aria-label="Offline Areas Manager"></section>
 
       <!-- Slope Attribution Inspector Drawer -->
       <aside id="inspector-drawer" class="glass-card inspector-drawer hidden"></aside>

@@ -34,6 +34,23 @@ import { inspectRunoutAtPoint } from './terrain/runoutModel';
 import { registerAvyTileProtocol } from './terrain/tileProtocol';
 import { planSafeUphillRoute } from './routing/uphillRouter';
 import {
+  deleteOfflineArea,
+  downloadOfflineArea,
+  estimateAreaPack,
+  formatBytesMb,
+  formatTimeAgo,
+  getAllOfflineAreas,
+  getAllOfflinePayloads,
+  getAutoSyncEnabled,
+  setAutoSyncEnabled,
+  syncAllOfflineAreas,
+  syncOfflineAreaReports,
+  type BBox,
+  type DownloadProgress,
+  type OfflineAreaPack,
+  type OfflineDataCollector,
+} from './offline/offlineStore';
+import {
   DANGER_COLORS,
   DANGER_LABELS,
   type NormalizedForecast,
@@ -650,16 +667,12 @@ function renderSourcesUI() {
   const totalZones = list.reduce((sum, x) => sum + x.count, 0);
   const loadingAny = list.some((x) => x.status === 'loading');
   sourcesBadge.className = `status-dot${loadingAny ? ' loading' : ''}`;
-  sourcesText.textContent = loadingAny
-    ? `Loading (${totalZones})…`
-    : enabledCount < list.length
-      ? `Layers (${visibleZones}/${totalZones})`
-      : `Layers (${totalZones})`;
+  sourcesText.textContent = 'Layers';
 
   sourcesPopover.innerHTML = `
     <div class="popover-sticky-head">
       <div>
-        <strong style="font-size:13px">Layers &amp; Sources</strong>
+        <strong style="font-size:13px">Layers &amp; Sources (${loadingAny ? `${totalZones}…` : enabledCount < list.length ? `${visibleZones}/${totalZones}` : totalZones})</strong>
         <div style="font-size:10px;color:#94a3b8">Independent direct-data toggles</div>
       </div>
       <button id="sources-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
@@ -797,6 +810,7 @@ sourcesBtn.addEventListener('click', () => {
   const willOpen = sourcesPopover.classList.contains('hidden');
   sourcesPopover.classList.toggle('hidden');
   if (willOpen) {
+    closeOfflineMenu();
     searchResults.classList.add('hidden');
     if (routeState.active) {
       routeState.active = false;
@@ -1128,6 +1142,7 @@ function refreshRouteUI() {
 routeModeBtn.addEventListener('click', () => {
   routeState.active = !routeState.active;
   if (routeState.active) {
+    closeOfflineMenu();
     sourcesPopover.classList.add('hidden');
     searchResults.classList.add('hidden');
     inspectSeq++;
@@ -1164,11 +1179,357 @@ const arController = new ArController({
 
 arModeBtn.addEventListener('click', () => {
   tapHintEl.classList.add('hidden');
+  closeOfflineMenu();
   if (arController.isActive()) {
     arController.stop();
   } else {
     arModeBtn.classList.add('active');
     void arController.start();
+  }
+});
+
+// --- Offline Areas & Auto-Sync Reports (O2: Top-Down Map Framing) ---
+const offlineModeBtn = document.getElementById('offline-mode-btn')!;
+const offlineBadgeEl = document.getElementById('offline-badge')!;
+const offlineFrameOverlay = document.getElementById('offline-frame-overlay')!;
+const offlineFrameBox = document.getElementById('offline-frame-box')!;
+const offlineFrameTag = document.getElementById('offline-frame-tag')!;
+const offlinePanelEl = document.getElementById('offline-panel')!;
+
+let offlineOpen = false;
+let offlineIncludeSat = false;
+let offlineDownloading = false;
+let offlineSyncing = false;
+let offlineProgress: DownloadProgress | null = null;
+let offlineAreas: OfflineAreaPack[] = [];
+let offlineAutoSync = getAutoSyncEnabled();
+let offlinePreviousPitch = 0;
+
+function inBBox(lng: number, lat: number, b: BBox): boolean {
+  return lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3];
+}
+
+const offlineCollector: OfflineDataCollector = {
+  async collectForBounds(bounds: BBox) {
+    const fcs = aggregator.getForecastsInBounds(bounds);
+    const detailed = await Promise.all(
+      fcs.slice(0, 6).map((fc) => (fc.detailedLoaded ? Promise.resolve(fc) : aggregator.ensureDetail(fc).catch(() => fc)))
+    );
+    const forecasts = fcs.map((fc) => detailed.find((d) => d.id === fc.id) ?? fc);
+    const reportedAvalanches = reportedAvalanchesList.filter((r) => inBBox(r.lng, r.lat, bounds));
+    const snowobsStations = snowobsStationsList.filter((s) => inBBox(s.lng, s.lat, bounds));
+    return {
+      forecasts,
+      reportedAvalanches,
+      snotelStations: [],
+      snowobsStations,
+    };
+  },
+};
+
+function getFramedOfflineBounds(): BBox {
+  const rect = offlineFrameBox.getBoundingClientRect();
+  const mapRect = map.getContainer().getBoundingClientRect();
+  const left = Math.max(0, rect.left - mapRect.left);
+  const top = Math.max(0, rect.top - mapRect.top);
+  const right = Math.min(mapRect.width, rect.right - mapRect.left);
+  const bottom = Math.min(mapRect.height, rect.bottom - mapRect.top);
+  if (right <= left + 10 || bottom <= top + 10) {
+    const b = map.getBounds();
+    return [b.getWest(), b.getSouth(), b.getEast(), b.getNorth()];
+  }
+  const nw = map.unproject([left, top]);
+  const se = map.unproject([right, bottom]);
+  return [
+    Math.min(nw.lng, se.lng),
+    Math.min(nw.lat, se.lat),
+    Math.max(nw.lng, se.lng),
+    Math.max(nw.lat, se.lat),
+  ];
+}
+
+function updateOfflineBadge() {
+  if (offlineAreas.length === 0) {
+    offlineBadgeEl.className = 'status-dot offline-idle';
+    return;
+  }
+  const staleThresholdMs = 24 * 60 * 60 * 1000;
+  const anyStale = offlineAreas.some((a) => Date.now() - a.lastSyncedAt > staleThresholdMs);
+  offlineBadgeEl.className = `status-dot ${anyStale ? 'offline-stale' : 'offline-synced'}`;
+}
+
+function renderOfflinePanel() {
+  if (!offlineOpen) return;
+  const bounds = getFramedOfflineBounds();
+  const est = estimateAreaPack(bounds, offlineIncludeSat);
+  const estNoSat = estimateAreaPack(bounds, false);
+  const estSat = estimateAreaPack(bounds, true);
+
+  offlineFrameTag.textContent = est.tooLarge
+    ? `Zoom in · ${est.widthKm.toFixed(0)} × ${est.heightKm.toFixed(0)} km (too large)`
+    : `Top-down frame · ${est.widthKm.toFixed(1)} × ${est.heightKm.toFixed(1)} km`;
+
+  const midLng = (bounds[0] + bounds[2]) / 2;
+  const midLat = (bounds[1] + bounds[3]) / 2;
+  const centerFc = aggregator.findForecastAtPoint(midLng, midLat);
+  const areaTitle = centerFc ? centerFc.zoneName : `${midLat.toFixed(2)}°, ${midLng.toFixed(2)}°`;
+  const isOnline = typeof navigator === 'undefined' ? true : navigator.onLine !== false;
+
+  const progPct =
+    offlineProgress && offlineProgress.total > 0
+      ? Math.min(100, Math.round((offlineProgress.completed / offlineProgress.total) * 100))
+      : 0;
+
+  offlinePanelEl.innerHTML = `
+    <div class="offline-head">
+      <div>
+        <div class="offline-title">Offline Pack · ${areaTitle}</div>
+        <div class="offline-sub">DEM (AR + 3D danger) + latest forecasts &amp; avalanche reports</div>
+      </div>
+      <button id="offline-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
+    </div>
+
+    <div class="offline-pack-seg">
+      <button type="button" data-sat="0" class="${!offlineIncludeSat ? 'active' : ''}">DEM + Reports (${estNoSat.totalMb.toFixed(1)} MB)</button>
+      <button type="button" data-sat="1" class="${offlineIncludeSat ? 'active' : ''}">+ Satellite (${estSat.totalMb.toFixed(1)} MB)</button>
+    </div>
+
+    ${
+      offlineDownloading && offlineProgress
+        ? `
+      <div class="offline-progress-wrap">
+        <div class="offline-progress-bar"><div class="offline-progress-fill" style="width:${progPct}%"></div></div>
+        <div class="offline-progress-text">
+          ${offlineProgress.phase === 'dem' ? 'Downloading DEM elevation tiles' : offlineProgress.phase === 'satellite' ? 'Downloading satellite imagery' : 'Collecting latest bulletins & reports'}… ${progPct}% (${formatBytesMb(offlineProgress.sizeBytes)})
+        </div>
+      </div>`
+        : `
+      <button id="offline-download-btn" class="offline-dl-btn" type="button" ${est.tooLarge || !isOnline ? 'disabled' : ''}>
+        ${!isOnline ? 'Offline — connect to download new area' : est.tooLarge ? 'Zoom in closer to download area' : `Download Framed Area (~${est.totalMb.toFixed(1)} MB)`}
+      </button>`
+    }
+
+    <div class="offline-list-head">
+      <span class="offline-list-label">Saved Areas (${offlineAreas.length})</span>
+      ${
+        offlineAreas.length > 0
+          ? `<button id="offline-sync-all" class="offline-sync-all-btn" type="button" ${offlineSyncing || !isOnline ? 'disabled' : ''}>${offlineSyncing ? 'Syncing…' : '↻ Sync Reports'}</button>`
+          : ''
+      }
+    </div>
+
+    ${
+      offlineAreas.length === 0
+        ? `<div class="offline-sub" style="margin-bottom:6px">No saved areas yet. Frame your backcountry zone above and download before heading out.</div>`
+        : offlineAreas
+            .map((a) => {
+              const stale = Date.now() - a.lastSyncedAt > 24 * 60 * 60 * 1000;
+              return `
+                <div class="offline-area-card">
+                  <div>
+                    <div class="offline-area-name">${a.name} · ${formatBytesMb(a.sizeBytes)}</div>
+                    <div class="offline-area-meta">
+                      <span class="offline-area-sync ${stale ? 'stale' : 'ok'}">● Synced ${formatTimeAgo(a.lastSyncedAt)}</span>
+                      · ${a.forecastCount} zone${a.forecastCount === 1 ? '' : 's'} · ${a.reportCount} reports${a.includeSatellite ? ' · +Sat' : ''}
+                    </div>
+                  </div>
+                  <div class="offline-area-actions">
+                    <button class="offline-mini-btn" data-fly="${a.id}" type="button" title="Jump to area">View</button>
+                    <button class="offline-mini-btn" data-sync="${a.id}" type="button" ${offlineSyncing || !isOnline ? 'disabled' : ''}>Sync</button>
+                    <button class="offline-mini-btn danger" data-del="${a.id}" type="button" aria-label="Delete area">×</button>
+                  </div>
+                </div>
+              `;
+            })
+            .join('')
+    }
+
+    <label class="offline-autosync-row">
+      <span>Auto-sync reports for saved areas when online</span>
+      <input id="offline-autosync-chk" type="checkbox" ${offlineAutoSync ? 'checked' : ''} />
+    </label>
+  `;
+
+  offlinePanelEl.querySelector('#offline-close-btn')?.addEventListener('click', () => {
+    closeOfflineMenu();
+  });
+
+  offlinePanelEl.querySelectorAll<HTMLButtonElement>('[data-sat]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      offlineIncludeSat = btn.dataset.sat === '1';
+      renderOfflinePanel();
+    });
+  });
+
+  offlinePanelEl.querySelector('#offline-download-btn')?.addEventListener('click', async () => {
+    if (offlineDownloading) return;
+    offlineDownloading = true;
+    offlineProgress = { phase: 'dem', completed: 0, total: 1, sizeBytes: 0 };
+    renderOfflinePanel();
+    try {
+      await downloadOfflineArea(
+        {
+          name: areaTitle,
+          bounds,
+          includeSatellite: offlineIncludeSat,
+          collector: offlineCollector,
+        },
+        (p) => {
+          offlineProgress = p;
+          renderOfflinePanel();
+        }
+      );
+      offlineAreas = await getAllOfflineAreas();
+      updateOfflineBadge();
+    } finally {
+      offlineDownloading = false;
+      offlineProgress = null;
+      renderOfflinePanel();
+    }
+  });
+
+  offlinePanelEl.querySelector('#offline-sync-all')?.addEventListener('click', async () => {
+    if (offlineSyncing) return;
+    offlineSyncing = true;
+    renderOfflinePanel();
+    try {
+      offlineAreas = await syncAllOfflineAreas(offlineCollector);
+      updateOfflineBadge();
+    } finally {
+      offlineSyncing = false;
+      renderOfflinePanel();
+    }
+  });
+
+  offlinePanelEl.querySelectorAll<HTMLButtonElement>('[data-fly]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const area = offlineAreas.find((x) => x.id === btn.dataset.fly);
+      if (!area) return;
+      map.fitBounds(
+        [
+          [area.bounds[0], area.bounds[1]],
+          [area.bounds[2], area.bounds[3]],
+        ],
+        { padding: { top: 110, bottom: 260, left: 30, right: 30 }, pitch: 0, bearing: 0, duration: 700 }
+      );
+    });
+  });
+
+  offlinePanelEl.querySelectorAll<HTMLButtonElement>('[data-sync]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const area = offlineAreas.find((x) => x.id === btn.dataset.sync);
+      if (!area || offlineSyncing) return;
+      offlineSyncing = true;
+      renderOfflinePanel();
+      try {
+        await syncOfflineAreaReports(area, offlineCollector);
+        offlineAreas = await getAllOfflineAreas();
+        updateOfflineBadge();
+      } finally {
+        offlineSyncing = false;
+        renderOfflinePanel();
+      }
+    });
+  });
+
+  offlinePanelEl.querySelectorAll<HTMLButtonElement>('[data-del]').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      const id = btn.dataset.del;
+      if (!id) return;
+      await deleteOfflineArea(id);
+      offlineAreas = await getAllOfflineAreas();
+      updateOfflineBadge();
+      renderOfflinePanel();
+    });
+  });
+
+  offlinePanelEl.querySelector<HTMLInputElement>('#offline-autosync-chk')?.addEventListener('change', (e) => {
+    offlineAutoSync = (e.target as HTMLInputElement).checked;
+    setAutoSyncEnabled(offlineAutoSync);
+  });
+}
+
+function openOfflineMenu() {
+  if (offlineOpen) return;
+  offlineOpen = true;
+  offlineModeBtn.classList.add('active');
+  document.body.classList.add('offline-mode');
+  sourcesPopover.classList.add('hidden');
+  searchResults.classList.add('hidden');
+  if (routeState.active) {
+    routeState.active = false;
+    routeModeBtn.classList.remove('active');
+    routePanelEl.classList.add('hidden');
+  }
+  inspectSeq++;
+  inspectorEl.classList.add('hidden');
+  selectedMarker?.remove();
+  selectedMarker = null;
+
+  // Always snap map to top-down while in Offline menu
+  offlinePreviousPitch = map.getPitch();
+  map.setMaxPitch(0);
+  map.easeTo({ pitch: 0, bearing: 0, duration: 350 });
+
+  offlineFrameOverlay.classList.remove('hidden');
+  offlinePanelEl.classList.remove('hidden');
+  renderOfflinePanel();
+}
+
+function closeOfflineMenu() {
+  if (!offlineOpen) return;
+  offlineOpen = false;
+  offlineModeBtn.classList.remove('active');
+  document.body.classList.remove('offline-mode');
+  offlineFrameOverlay.classList.add('hidden');
+  offlinePanelEl.classList.add('hidden');
+  map.setMaxPitch(78);
+  if (offlinePreviousPitch > 1) {
+    map.easeTo({ pitch: offlinePreviousPitch, duration: 350 });
+  }
+}
+
+offlineModeBtn.addEventListener('click', () => {
+  tapHintEl.classList.add('hidden');
+  if (offlineOpen) closeOfflineMenu();
+  else openOfflineMenu();
+});
+
+map.on('move', () => {
+  if (offlineOpen && !offlineDownloading) renderOfflinePanel();
+});
+
+// Hydrate cached offline payloads on startup + auto-sync saved areas when online
+void (async () => {
+  offlineAreas = await getAllOfflineAreas();
+  updateOfflineBadge();
+  const payloads = await getAllOfflinePayloads();
+  if (payloads.length > 0) {
+    const cachedForecasts = payloads.flatMap((p) => (p.forecasts as any[]) ?? []);
+    if (cachedForecasts.length > 0) {
+      aggregator.hydrateOfflineForecasts(cachedForecasts);
+    }
+    if (reportedAvalanchesList.length === 0) {
+      const cachedReports = payloads.flatMap((p) => (p.reportedAvalanches as any[]) ?? []);
+      if (cachedReports.length > 0) reportedAvalanchesList = cachedReports;
+    }
+  }
+  if (offlineAutoSync && offlineAreas.length > 0 && navigator.onLine !== false) {
+    setTimeout(async () => {
+      offlineAreas = await syncAllOfflineAreas(offlineCollector);
+      updateOfflineBadge();
+      if (offlineOpen) renderOfflinePanel();
+    }, 6000);
+  }
+})();
+
+window.addEventListener('online', () => {
+  if (offlineAutoSync && offlineAreas.length > 0) {
+    void syncAllOfflineAreas(offlineCollector).then((areas) => {
+      offlineAreas = areas;
+      updateOfflineBadge();
+      if (offlineOpen) renderOfflinePanel();
+    });
   }
 });
 
