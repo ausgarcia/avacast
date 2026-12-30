@@ -1,4 +1,5 @@
 import { degreesToAspect } from '../sources/geoUtils';
+import { getOfflineSatBlob } from '../offline/offlineStore';
 import {
   DANGER_COLORS,
   DANGER_LABELS,
@@ -94,7 +95,11 @@ export class ArController {
   private minimapDragStartX = 0;
   private minimapDragStartY = 0;
   private minimapStartWorldPx: { x: number; y: number } | null = null;
+  private minimapPointers = new Map<number, { x: number; y: number }>();
+  private minimapPinchStartDist = 0;
+  private minimapPinchStartZoom = 13;
   private miniTiles = new Map<string, HTMLImageElement | 'loading' | 'err'>();
+  private miniLabelTiles = new Map<string, HTMLImageElement | 'loading' | 'err'>();
   private modeToastTimer: number | null = null;
 
   private hasLiveOrientation = false;
@@ -465,16 +470,22 @@ export class ArController {
 
     this.deps.container
       .querySelector('#ar-minimap-zoom-in')
+      ?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-in')
       ?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.minimapZoom = Math.min(15, this.minimapZoom + 1);
+        this.minimapZoom = Math.min(16, Math.round(this.minimapZoom) + 1);
       });
 
     this.deps.container
       .querySelector('#ar-minimap-zoom-out')
+      ?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-out')
       ?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.minimapZoom = Math.max(8, this.minimapZoom - 1);
+        this.minimapZoom = Math.max(6, Math.round(this.minimapZoom) - 1);
       });
 
     this.minimapWrapEl.addEventListener('click', (e) => {
@@ -496,6 +507,23 @@ export class ArController {
     this.minimapCanvas.addEventListener('pointerdown', (e) => {
       if (!this.minimapExpanded) return;
       e.stopPropagation();
+      this.minimapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        this.minimapCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+
+      if (this.minimapPointers.size >= 2) {
+        // Start two-finger pinch-to-zoom
+        const pts = Array.from(this.minimapPointers.values());
+        this.minimapPinchStartDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        this.minimapPinchStartZoom = this.minimapZoom;
+        this.minimapDragging = false;
+        this.minimapMoved = true;
+        return;
+      }
+
       const center =
         this.minimapCenter ??
         (this.grid ? { lat: this.grid.originLat, lng: this.grid.originLng } : null);
@@ -506,15 +534,25 @@ export class ArController {
       this.minimapDragStartX = e.clientX;
       this.minimapDragStartY = e.clientY;
       this.minimapStartWorldPx = lngLatToWorldPx(center.lng, center.lat, this.minimapZoom);
-      try {
-        this.minimapCanvas.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore synthetic events
-      }
     });
 
     this.minimapCanvas.addEventListener('pointermove', (e) => {
-      if (!this.minimapExpanded || !this.minimapDragging || !this.minimapStartWorldPx) return;
+      if (!this.minimapExpanded) return;
+      if (this.minimapPointers.has(e.pointerId)) {
+        this.minimapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (this.minimapPointers.size >= 2 && this.minimapPinchStartDist > 0) {
+        e.stopPropagation();
+        const pts = Array.from(this.minimapPointers.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        this.minimapZoom = Math.max(
+          6,
+          Math.min(16, this.minimapPinchStartZoom + Math.log2(dist / this.minimapPinchStartDist))
+        );
+        this.minimapMoved = true;
+        return;
+      }
+      if (!this.minimapDragging || !this.minimapStartWorldPx) return;
       e.stopPropagation();
       const dx = e.clientX - this.minimapDragStartX;
       const dy = e.clientY - this.minimapDragStartY;
@@ -537,6 +575,20 @@ export class ArController {
     });
 
     const finishMinimapPointer = (e: PointerEvent, allowTapSelect: boolean) => {
+      this.minimapPointers.delete(e.pointerId);
+      if (this.minimapPointers.size > 0) {
+        // Still holding another finger after pinch
+        this.minimapPinchStartDist = 0;
+        this.minimapDragging = false;
+        this.minimapMoved = true;
+        return;
+      }
+      if (this.minimapPinchStartDist > 0) {
+        this.minimapPinchStartDist = 0;
+        this.minimapDragging = false;
+        this.minimapMoved = false;
+        return;
+      }
       if (!this.minimapDragging) return;
       e.stopPropagation();
       const wasMoved = this.minimapMoved;
@@ -578,7 +630,7 @@ export class ArController {
         if (!this.minimapExpanded) return;
         e.preventDefault();
         e.stopPropagation();
-        this.minimapZoom = Math.max(8, Math.min(15, this.minimapZoom + (e.deltaY < 0 ? 1 : -1)));
+        this.minimapZoom = Math.max(6, Math.min(16, this.minimapZoom + (e.deltaY < 0 ? 0.6 : -0.6)));
       },
       { passive: false }
     );
@@ -1178,14 +1230,17 @@ export class ArController {
     if (this.minimapExpanded) {
       const center = this.minimapCenter ?? { lat: grid.originLat, lng: grid.originLng };
       const z = this.minimapZoom;
+      const tileZ = Math.max(6, Math.min(15, Math.floor(z)));
+      const tileScale = Math.pow(2, z - tileZ);
+      const tilePx = 256 * tileScale;
       const centerPx = lngLatToWorldPx(center.lng, center.lat, z);
       const tlX = centerPx.x - w * 0.5;
       const tlY = centerPx.y - h * 0.5;
-      const maxTile = Math.pow(2, z);
-      const minTx = Math.floor(tlX / 256);
-      const maxTx = Math.floor((tlX + w) / 256);
-      const minTy = Math.max(0, Math.floor(tlY / 256));
-      const maxTy = Math.min(maxTile - 1, Math.floor((tlY + h) / 256));
+      const maxTile = Math.pow(2, tileZ);
+      const minTx = Math.floor(tlX / tilePx);
+      const maxTx = Math.floor((tlX + w) / tilePx);
+      const minTy = Math.max(0, Math.floor(tlY / tilePx));
+      const maxTy = Math.min(maxTile - 1, Math.floor((tlY + h) / tilePx));
 
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, w, h);
@@ -1193,23 +1248,36 @@ export class ArController {
       for (let ty = minTy; ty <= maxTy; ty++) {
         for (let tx = minTx; tx <= maxTx; tx++) {
           const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
-          const key = `${z}/${ty}/${wrapTx}`;
+          const key = `${tileZ}/${ty}/${wrapTx}`;
           let entry = this.miniTiles.get(key);
           if (!entry) {
-            if (this.miniTiles.size > 120) {
+            if (this.miniTiles.size > 140) {
               const firstKey = this.miniTiles.keys().next().value;
               if (firstKey) this.miniTiles.delete(firstKey);
             }
             this.miniTiles.set(key, 'loading');
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => this.miniTiles.set(key, img);
-            img.onerror = () => this.miniTiles.set(key, 'err');
-            img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${wrapTx}`;
+            void (async () => {
+              const cached = await getOfflineSatBlob(`${tileZ}/${wrapTx}/${ty}`);
+              const img = new Image();
+              img.crossOrigin = 'anonymous';
+              img.onload = () => this.miniTiles.set(key, img);
+              img.onerror = () => this.miniTiles.set(key, 'err');
+              if (cached) {
+                img.src = URL.createObjectURL(cached);
+              } else {
+                img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${tileZ}/${ty}/${wrapTx}`;
+              }
+            })();
             entry = 'loading';
           }
           if (entry instanceof HTMLImageElement) {
-            ctx.drawImage(entry, Math.round(tx * 256 - tlX), Math.round(ty * 256 - tlY), 256, 256);
+            ctx.drawImage(
+              entry,
+              Math.round(tx * tilePx - tlX),
+              Math.round(ty * tilePx - tlY),
+              Math.ceil(tilePx),
+              Math.ceil(tilePx)
+            );
           }
         }
       }
@@ -1229,6 +1297,37 @@ export class ArController {
         sePx.y - nwPx.y
       );
       ctx.restore();
+
+      // Overlay Esri place, peak, and road reference labels on top of terrain
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
+          const lKey = `${tileZ}/${ty}/${wrapTx}`;
+          let lEntry = this.miniLabelTiles.get(lKey);
+          if (!lEntry) {
+            if (this.miniLabelTiles.size > 140) {
+              const firstKey = this.miniLabelTiles.keys().next().value;
+              if (firstKey) this.miniLabelTiles.delete(firstKey);
+            }
+            this.miniLabelTiles.set(lKey, 'loading');
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => this.miniLabelTiles.set(lKey, img);
+            img.onerror = () => this.miniLabelTiles.set(lKey, 'err');
+            img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${tileZ}/${ty}/${wrapTx}`;
+            lEntry = 'loading';
+          }
+          if (lEntry instanceof HTMLImageElement) {
+            ctx.drawImage(
+              lEntry,
+              Math.round(tx * tilePx - tlX),
+              Math.round(ty * tilePx - tlY),
+              Math.ceil(tilePx),
+              Math.ceil(tilePx)
+            );
+          }
+        }
+      }
 
       // Draw planned route in Mercator coordinates
       if (route && route.points.length >= 2) {
