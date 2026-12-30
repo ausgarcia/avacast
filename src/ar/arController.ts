@@ -60,6 +60,7 @@ export class ArController {
   private deps: ArControllerDeps;
   private active = false;
   private stream: MediaStream | null = null;
+  private cameraState: 'idle' | 'starting' | 'ready' | 'failed' = 'idle';
   private rafId: number | null = null;
   private geoWatchId: number | null = null;
 
@@ -236,22 +237,26 @@ export class ArController {
       <canvas id="ar-canvas" class="ar-canvas"></canvas>
 
       <div class="ar-top-hud">
-        <div class="ar-pill">
-          <span class="ar-live-dot"></span>
-          <span id="ar-hud-heading">N · 000°</span>
-        </div>
-        <div class="ar-top-actions">
-          <div id="ar-mode-toggle" class="ar-mode-switch three-way" data-active="gps" role="group" aria-label="AR mode">
-            <div class="ar-mode-thumb" aria-hidden="true"></div>
-            <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
-            <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
-            <button type="button" data-loc-mode="clino" class="ar-mode-opt">Clino</button>
+        <div class="ar-unified-header glass-card">
+          <div class="ar-header-toolbar">
+            <div id="ar-mode-toggle" class="ar-mode-switch three-way" data-active="gps" role="group" aria-label="AR mode">
+              <div class="ar-mode-thumb" aria-hidden="true"></div>
+              <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
+              <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
+              <button type="button" data-loc-mode="clino" class="ar-mode-opt">Clino</button>
+            </div>
+            <button id="ar-exit-btn" class="ar-exit-seg" type="button">Exit</button>
           </div>
-          <button id="ar-exit-btn" class="ar-btn ar-exit" type="button">Exit</button>
+          <div class="ar-header-subrow">
+            <span class="ar-heading-chip">
+              <span class="ar-live-dot"></span>
+              <span id="ar-hud-heading">N · 000°</span>
+            </span>
+            <span id="ar-hud-status" class="ar-status-inline">Initializing AR terrain &amp; sensors…</span>
+          </div>
         </div>
       </div>
 
-      <div id="ar-hud-status" class="ar-status-banner">Initializing AR terrain &amp; sensors…</div>
       <div id="ar-mode-toast" class="ar-mode-toast hidden" role="status"></div>
 
       <div id="ar-minimap-wrap" class="ar-minimap-wrap hidden" title="Tap to expand minimap &amp; move AR viewpoint">
@@ -849,6 +854,9 @@ export class ArController {
   public async start(): Promise<void> {
     if (this.active) return;
     this.active = true;
+    this.cameraState = 'starting';
+    this.grid = null;
+    this.hitBuffer = null;
     this.useGps = this.loadSavedMode();
     this.viewMode = this.useGps ? 'gps' : 'map';
     this.syncModeSwitchUi();
@@ -921,11 +929,14 @@ export class ArController {
           this.videoEl.srcObject = this.stream;
           await this.videoEl.play().catch(() => undefined);
           this.videoEl.classList.remove('ar-video-fallback');
+          this.cameraState = 'ready';
         } else {
           this.videoEl.classList.add('ar-video-fallback');
+          this.cameraState = 'failed';
         }
       } catch {
         this.videoEl.classList.add('ar-video-fallback');
+        this.cameraState = 'failed';
       }
     })();
 
@@ -1113,7 +1124,7 @@ export class ArController {
 
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const isMapView = this.viewMode === 'map';
-    const showMapBackdrop = isMapView || !this.stream;
+    const showMapBackdrop = isMapView || this.cameraState === 'failed';
     this.videoEl.style.opacity = showMapBackdrop ? '0' : '1';
     this.minimapWrapEl.classList.toggle('hidden', !isMapView);
 
