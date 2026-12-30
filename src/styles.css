@@ -1847,22 +1847,140 @@ body.offline-mode .tap-hint {
   inset: 0;
   z-index: 6;
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 14px;
   pointer-events: none;
-  padding-bottom: 90px;
+  padding-bottom: 100px;
 }
 
 .ar-clino-ring {
-  width: min(74vw, 280px);
-  height: min(74vw, 280px);
+  width: min(74vw, 270px);
+  height: min(74vw, 270px);
   border-radius: 50%;
   border: 2px solid rgba(148, 163, 184, 0.34);
-  background: radial-gradient(circle, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.52) 100%);
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.25) 0%, rgba(15, 23, 42, 0.56) 100%);
   position: relative;
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.ar-clino-ring.is-bubble {
+  border-color: rgba(239, 68, 68, 0.45);
+  background: radial-gradient(circle, rgba(15, 23, 42, 0.65) 0%, rgba(2, 6, 23, 0.88) 100%);
+  box-shadow: inset 0 0 28px rgba(56, 189, 248, 0.14);
+}
+
+.ar-clino-bubble-wrap {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  pointer-events: none;
+}
+
+.ar-clino-bubble-ring {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  border-radius: 50%;
+  border: 1px dashed rgba(148, 163, 184, 0.32);
+}
+
+.ar-clino-bubble-ring.r15 {
+  width: 33.3%;
+  height: 33.3%;
+  border-color: rgba(74, 222, 128, 0.42);
+}
+
+.ar-clino-bubble-ring.r30 {
+  width: 66.6%;
+  height: 66.6%;
+  border-color: rgba(251, 146, 60, 0.68);
+  border-width: 1.5px;
+}
+
+.ar-clino-bubble-tag {
+  position: absolute;
+  top: -8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 700;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.85);
+  padding: 0 4px;
+  border-radius: 4px;
+}
+
+.ar-clino-bubble-ring.r30 .ar-clino-bubble-tag {
+  color: #fb923c;
+}
+
+.ar-clino-bubble-cross-h,
+.ar-clino-bubble-cross-v {
+  position: absolute;
+  background: rgba(148, 163, 184, 0.22);
+}
+
+.ar-clino-bubble-cross-h {
+  left: 12px;
+  right: 12px;
+  top: 50%;
+  height: 1px;
+}
+
+.ar-clino-bubble-cross-v {
+  top: 12px;
+  bottom: 12px;
+  left: 50%;
+  width: 1px;
+}
+
+.ar-clino-bubble {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 36px;
+  height: 36px;
+  margin-left: -18px;
+  margin-top: -18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 30%, #e0f2fe 0%, #38bdf8 48%, #0284c7 100%);
+  border: 2px solid rgba(255, 255, 255, 0.78);
+  box-shadow: 0 0 18px rgba(56, 189, 248, 0.75), inset 0 -4px 8px rgba(2, 6, 23, 0.35);
+  transition: transform 0.06s linear, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ar-clino-bubble.band-low {
+  background: radial-gradient(circle at 34% 30%, #dcfce7 0%, #4ade80 50%, #16a34a 100%);
+  box-shadow: 0 0 18px rgba(74, 222, 128, 0.75);
+}
+
+.ar-clino-bubble.band-caution {
+  background: radial-gradient(circle at 34% 30%, #fef9c3 0%, #facc15 50%, #ca8a04 100%);
+  box-shadow: 0 0 18px rgba(250, 204, 21, 0.75);
+}
+
+.ar-clino-bubble.band-prime {
+  background: radial-gradient(circle at 34% 30%, #ffedd5 0%, #fb923c 50%, #ea580c 100%);
+  box-shadow: 0 0 20px rgba(251, 146, 60, 0.85);
+}
+
+.ar-clino-bubble.band-extreme {
+  background: radial-gradient(circle at 34% 30%, #fee2e2 0%, #f87171 50%, #dc2626 100%);
+  box-shadow: 0 0 20px rgba(248, 113, 113, 0.85);
+}
+
+.ar-clino-stage.is-bubble .ar-clino-readout {
+  min-width: 196px;
+  padding: 8px 14px;
+}
+
+.ar-clino-stage.is-bubble .ar-clino-deg {
+  font-size: 34px;
 }
 
 .ar-clino-horiz {

@@ -131,8 +131,11 @@ export class ArController {
   private arLegendEl!: HTMLElement;
   private crosshairEl!: HTMLElement;
   private clinoStageEl!: HTMLElement;
+  private clinoRingEl!: HTMLElement;
   private clinoHorizEl!: HTMLElement;
   private clinoLineEl!: HTMLElement;
+  private clinoBubbleWrapEl!: HTMLElement;
+  private clinoBubbleEl!: HTMLElement;
   private clinoReadoutEl!: HTMLElement;
   private clinoDegEl!: HTMLElement;
   private clinoBandEl!: HTMLElement;
@@ -268,13 +271,20 @@ export class ArController {
       <div id="ar-hud-target" class="ar-target-pill">Aim at a mountain slope &amp; tap to inspect</div>
 
       <div id="ar-clino-stage" class="ar-clino-stage hidden">
-        <div class="ar-clino-ring">
+        <div id="ar-clino-readout" class="ar-clino-readout band-low">
+          <div id="ar-clino-deg" class="ar-clino-deg">0°</div>
+          <div id="ar-clino-band" class="ar-clino-band">Low Angle (&lt;25°)</div>
+          <div id="ar-clino-meta" class="ar-clino-meta">Aspect N 000° · Offline sensor</div>
+        </div>
+        <div id="ar-clino-ring" class="ar-clino-ring">
           <div id="ar-clino-horiz" class="ar-clino-horiz"></div>
           <div id="ar-clino-line" class="ar-clino-line"></div>
-          <div id="ar-clino-readout" class="ar-clino-readout band-low">
-            <div id="ar-clino-deg" class="ar-clino-deg">0°</div>
-            <div id="ar-clino-band" class="ar-clino-band">Low Angle (&lt;25°)</div>
-            <div id="ar-clino-meta" class="ar-clino-meta">Aspect N 000° · Offline sensor</div>
+          <div id="ar-clino-bubble-wrap" class="ar-clino-bubble-wrap hidden">
+            <div class="ar-clino-bubble-cross-h"></div>
+            <div class="ar-clino-bubble-cross-v"></div>
+            <div class="ar-clino-bubble-ring r15"><span class="ar-clino-bubble-tag">15°</span></div>
+            <div class="ar-clino-bubble-ring r30"><span class="ar-clino-bubble-tag">30°</span></div>
+            <div id="ar-clino-bubble" class="ar-clino-bubble band-low"></div>
           </div>
         </div>
       </div>
@@ -347,8 +357,11 @@ export class ArController {
     this.arLegendEl = this.deps.container.querySelector('#ar-legend-bar') as HTMLElement;
     this.crosshairEl = this.deps.container.querySelector('#ar-crosshair') as HTMLElement;
     this.clinoStageEl = this.deps.container.querySelector('#ar-clino-stage') as HTMLElement;
+    this.clinoRingEl = this.deps.container.querySelector('#ar-clino-ring') as HTMLElement;
     this.clinoHorizEl = this.deps.container.querySelector('#ar-clino-horiz') as HTMLElement;
     this.clinoLineEl = this.deps.container.querySelector('#ar-clino-line') as HTMLElement;
+    this.clinoBubbleWrapEl = this.deps.container.querySelector('#ar-clino-bubble-wrap') as HTMLElement;
+    this.clinoBubbleEl = this.deps.container.querySelector('#ar-clino-bubble') as HTMLElement;
     this.clinoReadoutEl = this.deps.container.querySelector('#ar-clino-readout') as HTMLElement;
     this.clinoDegEl = this.deps.container.querySelector('#ar-clino-deg') as HTMLElement;
     this.clinoBandEl = this.deps.container.querySelector('#ar-clino-band') as HTMLElement;
@@ -1011,15 +1024,39 @@ export class ArController {
       const aspLabel = this.clinoLockedAspect ?? `${cardinal} ${hStr}°`;
       const demNote = this.lastDemSlopeDeg !== null ? ` · DEM ${Math.round(this.lastDemSlopeDeg)}°` : '';
       this.clinoMetaEl.textContent = `Aspect ${aspLabel}${demNote}`;
-      if (this.clinoSubMode === 'sight') {
+      const isBubble = this.clinoSubMode === 'flat';
+      this.clinoStageEl.classList.toggle('is-bubble', isBubble);
+      this.clinoRingEl.classList.toggle('is-bubble', isBubble);
+      this.clinoBubbleWrapEl.classList.toggle('hidden', !isBubble);
+      this.clinoHorizEl.classList.toggle('hidden', isBubble);
+      this.clinoLineEl.classList.toggle('hidden', isBubble);
+
+      if (isBubble) {
+        // 2D bullseye spirit level: bubble floats uphill along (gravX, -gravY) in screen coords
+        const maxR = Math.max(40, this.clinoRingEl.clientWidth * 0.5 - 22);
+        const frac = Math.min(1, deg / 45);
+        let dirX = 0;
+        let dirY = -1;
+        if (this.hasGravity) {
+          const xyMag = Math.hypot(this.gravX, this.gravY);
+          if (xyMag > 0.15) {
+            dirX = this.gravX / xyMag;
+            dirY = -this.gravY / xyMag;
+          }
+        }
+        const bx = dirX * frac * maxR;
+        const by = dirY * frac * maxR;
+        this.clinoBubbleEl.className = `ar-clino-bubble ${band.cls}`;
+        this.clinoBubbleEl.style.transform = `translate(${bx.toFixed(1)}px, ${by.toFixed(1)}px)`;
+      } else if (this.clinoSubMode === 'sight') {
         // Keep cyan sight bar fixed across the phone screen so you tilt sideways to match the slope;
-        // counter-rotate the dashed horizon line so it stays level with the real-world horizon.
+        // counter-rotate the dashed horizon line so it stays physically level with the real horizon.
         const signedRoll = this.computeCameraSightSignedRollDeg();
         this.clinoLineEl.style.transform = 'rotate(0deg)';
-        this.clinoHorizEl.style.transform = `rotate(${(-signedRoll).toFixed(1)}deg)`;
+        this.clinoHorizEl.style.transform = `rotate(${signedRoll.toFixed(1)}deg)`;
       } else {
         this.clinoHorizEl.style.transform = 'rotate(0deg)';
-        this.clinoLineEl.style.transform = `rotate(${-deg.toFixed(1)}deg)`;
+        this.clinoLineEl.style.transform = `rotate(${(-deg).toFixed(1)}deg)`;
       }
       return;
     }
