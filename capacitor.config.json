@@ -1,6 +1,6 @@
 {
-  "appId": "com.ausgarcia.avycast",
-  "appName": "AvyCast",
+  "appId": "com.ausgarcia.avacast",
+  "appName": "AvaCast",
   "webDir": "dist",
   "android": {
     "allowMixedContent": true

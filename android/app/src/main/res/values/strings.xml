@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">AvyCast</string>
-    <string name="title_activity_main">AvyCast</string>
-    <string name="package_name">com.ausgarcia.avycast</string>
-    <string name="custom_url_scheme">com.ausgarcia.avycast</string>
+    <string name="app_name">AvaCast</string>
+    <string name="title_activity_main">AvaCast</string>
+    <string name="package_name">com.ausgarcia.avacast</string>
+    <string name="custom_url_scheme">com.ausgarcia.avacast</string>
 </resources>

@@ -53,13 +53,13 @@ export interface DownloadProgress {
   sizeBytes: number;
 }
 
-const DB_NAME = 'avycast-offline-v1';
+const DB_NAME = 'avacast-offline-v1';
 const DB_VERSION = 1;
 const STORE_DEM = 'demTiles';
 const STORE_SAT = 'satTiles';
 const STORE_AREAS = 'areas';
 const STORE_PAYLOADS = 'areaPayloads';
-const AUTO_SYNC_KEY = 'avycast_offline_autosync';
+const AUTO_SYNC_KEY = 'avacast_offline_autosync';
 const MAX_DEM_TILES_PER_PACK = 320;
 
 const ESRI_SAT_URL = (z: number, x: number, y: number) =>

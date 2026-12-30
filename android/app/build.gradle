@@ -8,13 +8,13 @@ def androidxJunitVersion = rootProject.ext.androidxJunitVersion
 def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 android {
-    namespace = "com.ausgarcia.avycast"
+    namespace = "com.ausgarcia.avacast"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.ausgarcia.avycast"
+        applicationId "com.ausgarcia.avacast"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 34
-        versionName "1.2.0"
+        versionCode 35
+        versionName "1.2.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.

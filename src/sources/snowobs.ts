@@ -79,7 +79,7 @@ export function parseSnowobsFeatureCollection(
     const p = feat.properties;
     if (!p) continue;
     const source = String(p.source || 'snowobs').toLowerCase();
-    // Skip SNOTEL duplicates because AvyCast plots USDA SNOTEL on its own dedicated layer
+    // Skip SNOTEL duplicates because AvaCast plots USDA SNOTEL on its own dedicated layer
     if (source === 'snotel') continue;
 
     const lat =

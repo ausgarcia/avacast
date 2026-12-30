@@ -1,21 +1,21 @@
 <p align="center">
-  <img src="docs/store/feature-graphic.png" alt="AvyCast — 3D avalanche danger, slope by slope" width="100%" />
+  <img src="docs/store/feature-graphic.png" alt="AvaCast — 3D avalanche danger, slope by slope" width="100%" />
 </p>
 
 <p align="center">
-  <img src="public/icon-192.png" alt="AvyCast" width="96" />
+  <img src="public/icon-192.png" alt="AvaCast" width="96" />
 </p>
 
-<h1 align="center">AvyCast</h1>
+<h1 align="center">AvaCast</h1>
 
 <p align="center">
   3D multi-source avalanche forecast tracker with DEM-computed per-slope danger gradients, avalanche path modeling, safe uphill routing, offline backcountry packs, an AR camera view, and an offline slope inclinometer (Web + Android).
 </p>
 
 <p align="center">
-  <a href="https://ausgarcia.github.io/avycast/">Live Web App</a> ·
-  <a href="https://github.com/ausgarcia/avycast/releases">Releases (Android APK)</a> ·
-  <a href="https://github.com/ausgarcia/avycast/releases/tag/v1.2.0">Latest Release: v1.2.0</a>
+  <a href="https://ausgarcia.github.io/avacast/">Live Web App</a> ·
+  <a href="https://github.com/ausgarcia/avacast/releases">Releases (Android APK)</a> ·
+  <a href="https://github.com/ausgarcia/avacast/releases/tag/v1.2.1">Latest Release: v1.2.1</a>
 </p>
 
 ---
@@ -38,18 +38,18 @@
 ## Desktop
 
 <p align="center">
-  <img src="docs/screenshots/desktop.png" alt="AvyCast desktop 3D map and Slope Attribution Inspector" width="100%" />
+  <img src="docs/screenshots/desktop.png" alt="AvaCast desktop 3D map and Slope Attribution Inspector" width="100%" />
   <br />
   <sub>3D per-slope danger overlay, SNOTEL pins, and Slope Attribution Inspector</sub>
 </p>
 
 ---
 
-## Features in Release (`v1.2.0`)
+## Features in Release (`v1.2.1`)
 
-Download the Android APK from the [`v1.2.0` release](https://github.com/ausgarcia/avycast/releases/tag/v1.2.0) or open the [live web app](https://ausgarcia.github.io/avycast/):
+Download the Android APK from the [`v1.2.1` release](https://github.com/ausgarcia/avacast/releases/tag/v1.2.1) or open the [live web app](https://ausgarcia.github.io/avacast/):
 
-- **Offline Backcountry Packs & Auto-Sync**: Download unified offline packs (up to 320 DEM tiles per area) via a top-down, north-locked 1:1 square selection frame that caches **3D DEM terrain**, **Esri satellite imagery**, **official forecasts**, **reported avalanches**, and **weather stations** in IndexedDB (`avycast-offline-v1`). Saved packs display translucent coverage boxes with overlap warnings on the Offline map, power both the main 3D map and AR offline, and auto-sync fresh bulletins & reports whenever you're back online.
+- **Offline Backcountry Packs & Auto-Sync**: Download unified offline packs (up to 320 DEM tiles per area) via a top-down, north-locked 1:1 square selection frame that caches **3D DEM terrain**, **Esri satellite imagery**, **official forecasts**, **reported avalanches**, and **weather stations** in IndexedDB (`avacast-offline-v1`). Saved packs display translucent coverage boxes with overlap warnings on the Offline map, power both the main 3D map and AR offline, and auto-sync fresh bulletins & reports whenever you're back online.
 - **100% Offline Backcountry Inclinometer (`Clino` in AR)**: Hardware-sensor slope meter with three modes — **Camera Sight** (sideways profile sighting with real-horizon counter-rotation), **Phone Edge** (fall-line / ski-pole sighting), and **Lay on Skis** (2D bullseye bubble level with 15°/30°/45° rings) — plus **Hold / Lock Angle**, **Zero Cal**, 30°–45° prime slab band highlighting, and live DEM slope comparison.
 - **Augmented Reality (AR) Camera & Map Viewpoint**:
   - Unified `glass-card` AR top header (`GPS | Map | Clino | Exit` + integrated live heading and status) matching the main map UI, with portrait orientation lock on Android and clean GPS startup without Map-mode backdrop pop-in.
@@ -61,7 +61,7 @@ Download the Android APK from the [`v1.2.0` release](https://github.com/ausgarci
 - **Direct-Data Layers, Weather Telemetry & Center Media**: Independent layer toggles and per-source checkboxes/Solo controls in `Layers`, clickable USDA NRCS SNOTEL and Avy / Snowobs weather station pins, Open-Meteo slope weather, and targeted center conditions media (CAIC official conditions videos, Instagram links, and observation portals).
 - **Slope Attribution Inspector & Safe Uphill Routing**: Sticky-header Slope Inspector with aspect-elevation roses and Overhead & Avalanche Path Exposure, paired with a runout-aware A* uphill route planner and elevation/danger profile.
 - **Global Town, Peak & Zone Search + Unified Header**: Instant search across forecast zones, towns, peaks, and passes (Photon + Open-Meteo Geocoding) integrated into a 4-column hairline-segmented unified top bar (`Layers | Uphill | Offline | AR`).
-- **Android App Packaging**: Built with Capacitor (`com.ausgarcia.avycast`) with portrait lock, camera/location permissions, adaptive/legacy launcher icons, and IndexedDB offline tile protocols.
+- **Android App Packaging**: Built with Capacitor (`com.ausgarcia.avacast`) with portrait lock, camera/location permissions, adaptive/legacy launcher icons, and IndexedDB offline tile protocols.
 
 ---
 
@@ -93,4 +93,4 @@ npm test
 npm run android:sync
 ```
 
-> **Safety Notice**: AvyCast is a planning and visualization aid. Always read the full official avalanche bulletin from your local forecast center and make conservative terrain decisions in the field.
+> **Safety Notice**: AvaCast is a planning and visualization aid. Always read the full official avalanche bulletin from your local forecast center and make conservative terrain decisions in the field.

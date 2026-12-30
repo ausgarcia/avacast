@@ -1,4 +1,4 @@
-package com.ausgarcia.avycast;
+package com.ausgarcia.avacast;
 
 import android.Manifest;
 import android.content.pm.PackageManager;

@@ -168,7 +168,7 @@ export class ArController {
 
   private loadSavedMode(): boolean {
     try {
-      const saved = window.localStorage?.getItem('avycast_ar_mode');
+      const saved = window.localStorage?.getItem('avacast_ar_mode');
       if (saved === 'map') return false;
       if (saved === 'gps') return true;
     } catch {
@@ -179,7 +179,7 @@ export class ArController {
 
   private saveMode(useGps: boolean) {
     try {
-      window.localStorage?.setItem('avycast_ar_mode', useGps ? 'gps' : 'map');
+      window.localStorage?.setItem('avacast_ar_mode', useGps ? 'gps' : 'map');
     } catch {
       // ignore storage errors
     }
