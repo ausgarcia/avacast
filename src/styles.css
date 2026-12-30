@@ -1595,6 +1595,19 @@ body.offline-mode .tap-hint {
   white-space: nowrap;
 }
 
+.offline-saved-map-tag {
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: rgba(6, 78, 59, 0.92);
+  border: 1px solid rgba(52, 211, 153, 0.75);
+  color: #ecfdf5;
+  font-size: 10.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  pointer-events: none;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
+}
+
 .offline-panel {
   position: fixed;
   left: 12px;

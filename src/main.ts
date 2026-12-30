@@ -1265,9 +1265,18 @@ function renderOfflinePanel() {
   const estNoSat = estimateAreaPack(bounds, false);
   const estSat = estimateAreaPack(bounds, true);
 
+  const overlapArea = offlineAreas.find((a) => {
+    const ix = Math.max(0, Math.min(bounds[2], a.bounds[2]) - Math.max(bounds[0], a.bounds[0]));
+    const iy = Math.max(0, Math.min(bounds[3], a.bounds[3]) - Math.max(bounds[1], a.bounds[1]));
+    const frameArea = Math.max(1e-9, (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]));
+    return (ix * iy) / frameArea > 0.2;
+  });
+
   offlineFrameTag.textContent = est.tooLarge
     ? `Zoom in · ${est.widthKm.toFixed(0)} × ${est.heightKm.toFixed(0)} km (too large)`
-    : `Top-down frame · ${est.widthKm.toFixed(1)} × ${est.heightKm.toFixed(1)} km`;
+    : overlapArea
+      ? `Frame · ${est.widthKm.toFixed(1)} × ${est.heightKm.toFixed(1)} km · Overlaps saved`
+      : `Top-down frame · ${est.widthKm.toFixed(1)} × ${est.heightKm.toFixed(1)} km`;
 
   const midLng = (bounds[0] + bounds[2]) / 2;
   const midLat = (bounds[1] + bounds[3]) / 2;
@@ -1284,7 +1293,11 @@ function renderOfflinePanel() {
     <div class="offline-head">
       <div>
         <div class="offline-title">Offline Pack · ${areaTitle}</div>
-        <div class="offline-sub">DEM (AR + 3D danger) + latest forecasts &amp; avalanche reports</div>
+        <div class="offline-sub">${
+          offlineIncludeSat
+            ? 'DEM + reports + satellite imagery (AR Map Mode &amp; minimap offline)'
+            : 'DEM (3D danger, paths, routing, AR GPS) + latest forecasts &amp; reports'
+        }</div>
       </div>
       <button id="offline-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
     </div>
@@ -1381,6 +1394,7 @@ function renderOfflinePanel() {
       );
       offlineAreas = await getAllOfflineAreas();
       updateOfflineBadge();
+      syncOfflineAreasMapLayer();
     } finally {
       offlineDownloading = false;
       offlineProgress = null;
@@ -1439,6 +1453,7 @@ function renderOfflinePanel() {
       await deleteOfflineArea(id);
       offlineAreas = await getAllOfflineAreas();
       updateOfflineBadge();
+      syncOfflineAreasMapLayer();
       renderOfflinePanel();
     });
   });
@@ -1447,6 +1462,89 @@ function renderOfflinePanel() {
     offlineAutoSync = (e.target as HTMLInputElement).checked;
     setAutoSyncEnabled(offlineAutoSync);
   });
+}
+
+const OFFLINE_AREAS_SRC_ID = 'offline-saved-areas-src';
+const OFFLINE_AREAS_FILL_ID = 'offline-saved-areas-fill';
+const OFFLINE_AREAS_LINE_ID = 'offline-saved-areas-outline';
+let offlineAreaMarkers: maplibregl.Marker[] = [];
+
+function clearOfflineAreaMarkers() {
+  for (const m of offlineAreaMarkers) m.remove();
+  offlineAreaMarkers = [];
+}
+
+function syncOfflineAreasMapLayer() {
+  clearOfflineAreaMarkers();
+  const features: GeoJSON.Feature[] = offlineAreas.map((a) => {
+    const [w, s, e, n] = a.bounds;
+    return {
+      type: 'Feature',
+      properties: {
+        id: a.id,
+        label: `${a.name} · ${formatBytesMb(a.sizeBytes)}`,
+      },
+      geometry: {
+        type: 'Polygon',
+        coordinates: [
+          [
+            [w, s],
+            [e, s],
+            [e, n],
+            [w, n],
+            [w, s],
+          ],
+        ],
+      },
+    };
+  });
+  const fc: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features };
+
+  try {
+    const existing = map.getSource(OFFLINE_AREAS_SRC_ID) as maplibregl.GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(fc);
+    } else if (map.getStyle()) {
+      map.addSource(OFFLINE_AREAS_SRC_ID, { type: 'geojson', data: fc });
+      map.addLayer({
+        id: OFFLINE_AREAS_FILL_ID,
+        type: 'fill',
+        source: OFFLINE_AREAS_SRC_ID,
+        paint: {
+          'fill-color': '#10b981',
+          'fill-opacity': 0.24,
+        },
+      });
+      map.addLayer({
+        id: OFFLINE_AREAS_LINE_ID,
+        type: 'line',
+        source: OFFLINE_AREAS_SRC_ID,
+        paint: {
+          'line-color': '#34d399',
+          'line-width': 3,
+        },
+      });
+    }
+    const vis = offlineOpen ? 'visible' : 'none';
+    for (const id of [OFFLINE_AREAS_FILL_ID, OFFLINE_AREAS_LINE_ID]) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', vis);
+    }
+  } catch {
+    // Style not ready yet; will re-sync on next open/move
+  }
+
+  if (offlineOpen) {
+    for (const a of offlineAreas) {
+      const [w, s, e, n] = a.bounds;
+      const el = document.createElement('div');
+      el.className = 'offline-saved-map-tag';
+      el.textContent = `✓ ${a.name} · ${formatBytesMb(a.sizeBytes)}`;
+      const marker = new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([(w + e) / 2, (s + n) / 2])
+        .addTo(map);
+      offlineAreaMarkers.push(marker);
+    }
+  }
 }
 
 function openOfflineMenu() {
@@ -1473,6 +1571,7 @@ function openOfflineMenu() {
 
   offlineFrameOverlay.classList.remove('hidden');
   offlinePanelEl.classList.remove('hidden');
+  syncOfflineAreasMapLayer();
   renderOfflinePanel();
 }
 
@@ -1483,6 +1582,7 @@ function closeOfflineMenu() {
   document.body.classList.remove('offline-mode');
   offlineFrameOverlay.classList.add('hidden');
   offlinePanelEl.classList.add('hidden');
+  syncOfflineAreasMapLayer();
   map.setMaxPitch(78);
   if (offlinePreviousPitch > 1) {
     map.easeTo({ pitch: offlinePreviousPitch, duration: 350 });
