@@ -42,6 +42,8 @@ import {
   getAllOfflineAreas,
   getAllOfflinePayloads,
   getAutoSyncEnabled,
+  getOfflineDemBlob,
+  getOfflineSatBlob,
   setAutoSyncEnabled,
   syncAllOfflineAreas,
   syncOfflineAreaReports,
@@ -130,6 +132,34 @@ let endMarker: maplibregl.Marker | null = null;
 let userLocationMarker: maplibregl.Marker | null = null;
 let userInteractedWithMap = false;
 
+maplibregl.addProtocol('offline-sat', async (params, abortController) => {
+  const m = params.url.match(/^offline-sat:\/\/(\d+)\/(\d+)\/(\d+)/);
+  if (!m) throw new Error('Invalid offline-sat URL');
+  const [, z, x, y] = m;
+  const cached = await getOfflineSatBlob(`${z}/${x}/${y}`);
+  if (cached) return { data: await cached.arrayBuffer() };
+  const res = await fetch(
+    `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`,
+    { signal: abortController.signal }
+  );
+  if (!res.ok) throw new Error(`Sat tile HTTP ${res.status}`);
+  return { data: await res.arrayBuffer() };
+});
+
+maplibregl.addProtocol('offline-dem', async (params, abortController) => {
+  const m = params.url.match(/^offline-dem:\/\/(\d+)\/(\d+)\/(\d+)/);
+  if (!m) throw new Error('Invalid offline-dem URL');
+  const [, z, x, y] = m;
+  const cached = await getOfflineDemBlob(`${z}/${x}/${y}`);
+  if (cached) return { data: await cached.arrayBuffer() };
+  const res = await fetch(
+    `https://s3.amazonaws.com/elevation-tiles-prod/terrarium/${z}/${x}/${y}.png`,
+    { signal: abortController.signal }
+  );
+  if (!res.ok) throw new Error(`DEM tile HTTP ${res.status}`);
+  return { data: await res.arrayBuffer() };
+});
+
 const map = new maplibregl.Map({
   container: 'map',
   attributionControl: false,
@@ -143,17 +173,13 @@ const map = new maplibregl.Map({
     sources: {
       satellite: {
         type: 'raster',
-        tiles: [
-          'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
-        ],
+        tiles: ['offline-sat://{z}/{x}/{y}'],
         tileSize: 256,
         attribution: 'Esri, Maxar, Earthstar Geographics',
       },
       'terrain-dem': {
         type: 'raster-dem',
-        tiles: [
-          'https://s3.amazonaws.com/elevation-tiles-prod/terrarium/{z}/{x}/{y}.png',
-        ],
+        tiles: ['offline-dem://{z}/{x}/{y}'],
         encoding: 'terrarium',
         tileSize: 256,
         maxzoom: 13,
@@ -1197,7 +1223,6 @@ const offlineFrameTag = document.getElementById('offline-frame-tag')!;
 const offlinePanelEl = document.getElementById('offline-panel')!;
 
 let offlineOpen = false;
-let offlineIncludeSat = false;
 let offlineDownloading = false;
 let offlineSyncing = false;
 let offlineProgress: DownloadProgress | null = null;
@@ -1261,9 +1286,7 @@ function updateOfflineBadge() {
 function renderOfflinePanel() {
   if (!offlineOpen) return;
   const bounds = getFramedOfflineBounds();
-  const est = estimateAreaPack(bounds, offlineIncludeSat);
-  const estNoSat = estimateAreaPack(bounds, false);
-  const estSat = estimateAreaPack(bounds, true);
+  const est = estimateAreaPack(bounds, true);
 
   const overlapArea = offlineAreas.find((a) => {
     const ix = Math.max(0, Math.min(bounds[2], a.bounds[2]) - Math.max(bounds[0], a.bounds[0]));
@@ -1293,18 +1316,9 @@ function renderOfflinePanel() {
     <div class="offline-head">
       <div>
         <div class="offline-title">Offline Pack · ${areaTitle}</div>
-        <div class="offline-sub">${
-          offlineIncludeSat
-            ? 'DEM + reports + satellite imagery (AR Map Mode &amp; minimap offline)'
-            : 'DEM (3D danger, paths, routing, AR GPS) + latest forecasts &amp; reports'
-        }</div>
+        <div class="offline-sub">3D DEM terrain + satellite imagery + latest forecasts &amp; avalanche reports</div>
       </div>
       <button id="offline-close-btn" class="close-btn" type="button" aria-label="Close">×</button>
-    </div>
-
-    <div class="offline-pack-seg">
-      <button type="button" data-sat="0" class="${!offlineIncludeSat ? 'active' : ''}">DEM + Reports (${estNoSat.totalMb.toFixed(1)} MB)</button>
-      <button type="button" data-sat="1" class="${offlineIncludeSat ? 'active' : ''}">+ Satellite (${estSat.totalMb.toFixed(1)} MB)</button>
     </div>
 
     ${
@@ -1367,13 +1381,6 @@ function renderOfflinePanel() {
     closeOfflineMenu();
   });
 
-  offlinePanelEl.querySelectorAll<HTMLButtonElement>('[data-sat]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      offlineIncludeSat = btn.dataset.sat === '1';
-      renderOfflinePanel();
-    });
-  });
-
   offlinePanelEl.querySelector('#offline-download-btn')?.addEventListener('click', async () => {
     if (offlineDownloading) return;
     offlineDownloading = true;
@@ -1384,7 +1391,7 @@ function renderOfflinePanel() {
         {
           name: areaTitle,
           bounds,
-          includeSatellite: offlineIncludeSat,
+          includeSatellite: true,
           collector: offlineCollector,
         },
         (p) => {

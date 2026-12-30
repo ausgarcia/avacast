@@ -60,7 +60,7 @@ const STORE_SAT = 'satTiles';
 const STORE_AREAS = 'areas';
 const STORE_PAYLOADS = 'areaPayloads';
 const AUTO_SYNC_KEY = 'avycast_offline_autosync';
-const MAX_DEM_TILES_PER_PACK = 260;
+const MAX_DEM_TILES_PER_PACK = 320;
 
 const ESRI_SAT_URL = (z: number, x: number, y: number) =>
   `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${y}/${x}`;
