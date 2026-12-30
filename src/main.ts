@@ -1571,9 +1571,12 @@ function openOfflineMenu() {
   selectedMarker?.remove();
   selectedMarker = null;
 
-  // Always snap map to top-down while in Offline menu
+  // Always snap map to top-down due North and lock rotation/tilt while in Offline menu
   offlinePreviousPitch = map.getPitch();
   map.setMaxPitch(0);
+  map.dragRotate.disable();
+  map.touchZoomRotate.disableRotation();
+  map.touchPitch.disable();
   map.easeTo({ pitch: 0, bearing: 0, duration: 350 });
 
   offlineFrameOverlay.classList.remove('hidden');
@@ -1590,6 +1593,9 @@ function closeOfflineMenu() {
   offlineFrameOverlay.classList.add('hidden');
   offlinePanelEl.classList.add('hidden');
   syncOfflineAreasMapLayer();
+  map.dragRotate.enable();
+  map.touchZoomRotate.enableRotation();
+  map.touchPitch.enable();
   map.setMaxPitch(78);
   if (offlinePreviousPitch > 1) {
     map.easeTo({ pitch: offlinePreviousPitch, duration: 350 });
