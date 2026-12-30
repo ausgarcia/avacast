@@ -1,4 +1,5 @@
 import { degreesToAspect } from '../sources/geoUtils';
+import { getOfflineSatBlob } from '../offline/offlineStore';
 import {
   DANGER_COLORS,
   DANGER_LABELS,
@@ -59,6 +60,7 @@ export class ArController {
   private deps: ArControllerDeps;
   private active = false;
   private stream: MediaStream | null = null;
+  private cameraState: 'idle' | 'starting' | 'ready' | 'failed' = 'idle';
   private rafId: number | null = null;
   private geoWatchId: number | null = null;
 
@@ -68,6 +70,18 @@ export class ArController {
   private offscreen: HTMLCanvasElement;
 
   private useGps = true;
+  private viewMode: 'gps' | 'map' | 'clino' = 'gps';
+  private clinoSubMode: 'sight' | 'edge' | 'flat' = 'sight';
+  private clinoZeroOffsetDeg = 0;
+  private clinoLockedDeg: number | null = null;
+  private clinoLockedAspect: string | null = null;
+  private rawBetaDeg = 90;
+  private rawGammaDeg = 0;
+  private hasGravity = false;
+  private gravX = 0;
+  private gravY = 9.81;
+  private gravZ = 0;
+  private lastDemSlopeDeg: number | null = null;
   private gpsCoords: { lat: number; lng: number } | null = null;
   private gpsError: string | null = null;
   private customMapOrigin: { lat: number; lng: number } | null = null;
@@ -82,7 +96,11 @@ export class ArController {
   private minimapDragStartX = 0;
   private minimapDragStartY = 0;
   private minimapStartWorldPx: { x: number; y: number } | null = null;
+  private minimapPointers = new Map<number, { x: number; y: number }>();
+  private minimapPinchStartDist = 0;
+  private minimapPinchStartZoom = 13;
   private miniTiles = new Map<string, HTMLImageElement | 'loading' | 'err'>();
+  private miniLabelTiles = new Map<string, HTMLImageElement | 'loading' | 'err'>();
   private modeToastTimer: number | null = null;
 
   private hasLiveOrientation = false;
@@ -117,11 +135,28 @@ export class ArController {
   private bottomHudEl!: HTMLElement;
   private bottomMinimizeBtn!: HTMLButtonElement;
   private arLegendEl!: HTMLElement;
+  private crosshairEl!: HTMLElement;
+  private clinoStageEl!: HTMLElement;
+  private clinoRingEl!: HTMLElement;
+  private clinoHorizEl!: HTMLElement;
+  private clinoLineEl!: HTMLElement;
+  private clinoBubbleWrapEl!: HTMLElement;
+  private clinoBubbleEl!: HTMLElement;
+  private clinoReadoutEl!: HTMLElement;
+  private clinoDegEl!: HTMLElement;
+  private clinoBandEl!: HTMLElement;
+  private clinoMetaEl!: HTMLElement;
+  private clinoDockEl!: HTMLElement;
+  private clinoGuideEl!: HTMLElement;
+  private clinoHoldBtn!: HTMLButtonElement;
+  private arOverlayBodyEl!: HTMLElement;
+  private arBottomHeadTitleEl!: HTMLElement;
   private bottomMinimized = false;
 
   constructor(deps: ArControllerDeps) {
     this.deps = deps;
     this.useGps = this.loadSavedMode();
+    this.viewMode = this.useGps ? 'gps' : 'map';
     this.offscreen = document.createElement('canvas');
     this.offscreen.width = 260;
     this.offscreen.height = 150;
@@ -151,23 +186,44 @@ export class ArController {
   }
 
   private syncModeSwitchUi() {
-    this.modeSwitchEl.classList.toggle('is-map', !this.useGps);
+    this.modeSwitchEl.dataset.active = this.viewMode;
+    this.modeSwitchEl.classList.toggle('is-map', this.viewMode === 'map');
     this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
-      const isActive = (btn.dataset.locMode === 'gps') === this.useGps;
+      const isActive = btn.dataset.locMode === this.viewMode;
       btn.classList.toggle('active', isActive);
       btn.setAttribute('aria-pressed', String(isActive));
     });
+    const isClino = this.viewMode === 'clino';
+    if (this.clinoStageEl) this.clinoStageEl.classList.toggle('hidden', !isClino);
+    if (this.clinoDockEl) this.clinoDockEl.classList.toggle('hidden', !isClino);
+    if (this.arOverlayBodyEl) this.arOverlayBodyEl.classList.toggle('hidden', isClino);
+    if (this.crosshairEl) this.crosshairEl.classList.toggle('hidden', isClino);
+    if (this.hudTargetEl) this.hudTargetEl.classList.toggle('hidden', isClino);
+    if (this.minimapWrapEl && isClino) this.minimapWrapEl.classList.add('hidden');
+    if (this.arBottomHeadTitleEl) {
+      this.arBottomHeadTitleEl.textContent = isClino ? 'Inclinometer (Offline)' : '3D Overlay';
+    }
+    if (this.bottomMinimizeBtn) {
+      this.bottomMinimizeBtn.classList.toggle('hidden', isClino);
+      if (isClino && this.bottomMinimized) {
+        this.bottomMinimized = false;
+        this.bottomHudEl.classList.remove('minimized');
+      }
+    }
   }
 
-  private showModeToast(useGps: boolean) {
+  private showModeToast(mode: 'gps' | 'map' | 'clino') {
     if (this.modeToastTimer !== null) {
       window.clearTimeout(this.modeToastTimer);
       this.modeToastTimer = null;
     }
-    this.modeToastEl.innerHTML = useGps
-      ? '<strong>GPS Mode</strong> — Look through your camera at the terrain around you.'
-      : '<strong>Map Mode</strong> — Preview remote terrain or inspect your route from any viewpoint.';
-    this.modeToastEl.classList.toggle('for-map', !useGps);
+    this.modeToastEl.innerHTML =
+      mode === 'gps'
+        ? '<strong>GPS Mode</strong> — Look through your camera at the terrain around you.'
+        : mode === 'map'
+          ? '<strong>Map Mode</strong> — Preview remote terrain or inspect your route from any viewpoint.'
+          : '<strong>Inclinometer</strong> — 100% offline hardware slope meter for local micro-terrain.';
+    this.modeToastEl.classList.toggle('for-map', mode === 'map');
     this.modeToastEl.classList.remove('hidden');
     this.modeToastTimer = window.setTimeout(() => {
       this.modeToastEl.classList.add('hidden');
@@ -181,21 +237,26 @@ export class ArController {
       <canvas id="ar-canvas" class="ar-canvas"></canvas>
 
       <div class="ar-top-hud">
-        <div class="ar-pill">
-          <span class="ar-live-dot"></span>
-          <span id="ar-hud-heading">N · 000° · Pitch +4°</span>
-        </div>
-        <div class="ar-top-actions">
-          <div id="ar-mode-toggle" class="ar-mode-switch" role="group" aria-label="AR location mode">
-            <div class="ar-mode-thumb" aria-hidden="true"></div>
-            <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
-            <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
+        <div class="ar-unified-header glass-card">
+          <div class="ar-header-toolbar">
+            <div id="ar-mode-toggle" class="ar-mode-switch three-way" data-active="gps" role="group" aria-label="AR mode">
+              <div class="ar-mode-thumb" aria-hidden="true"></div>
+              <button type="button" data-loc-mode="gps" class="ar-mode-opt active">GPS</button>
+              <button type="button" data-loc-mode="map" class="ar-mode-opt">Map</button>
+              <button type="button" data-loc-mode="clino" class="ar-mode-opt">Clino</button>
+            </div>
+            <button id="ar-exit-btn" class="ar-exit-seg" type="button">Exit</button>
           </div>
-          <button id="ar-exit-btn" class="ar-btn ar-exit" type="button">Exit AR</button>
+          <div class="ar-header-subrow">
+            <span class="ar-heading-chip">
+              <span class="ar-live-dot"></span>
+              <span id="ar-hud-heading">N · 000°</span>
+            </span>
+            <span id="ar-hud-status" class="ar-status-inline">Initializing AR terrain &amp; sensors…</span>
+          </div>
         </div>
       </div>
 
-      <div id="ar-hud-status" class="ar-status-banner">Initializing AR terrain &amp; sensors…</div>
       <div id="ar-mode-toast" class="ar-mode-toast hidden" role="status"></div>
 
       <div id="ar-minimap-wrap" class="ar-minimap-wrap hidden" title="Tap to expand minimap &amp; move AR viewpoint">
@@ -214,17 +275,48 @@ export class ArController {
         </div>
       </div>
 
-      <div class="ar-crosshair" aria-hidden="true">
+      <div id="ar-crosshair" class="ar-crosshair" aria-hidden="true">
         <div class="ar-crosshair-ring"></div>
       </div>
       <div id="ar-hud-target" class="ar-target-pill">Aim at a mountain slope &amp; tap to inspect</div>
 
+      <div id="ar-clino-stage" class="ar-clino-stage hidden">
+        <div id="ar-clino-readout" class="ar-clino-readout band-low">
+          <div id="ar-clino-deg" class="ar-clino-deg">0°</div>
+          <div id="ar-clino-band" class="ar-clino-band">Low Angle (&lt;25°)</div>
+          <div id="ar-clino-meta" class="ar-clino-meta">Aspect N 000° · Offline sensor</div>
+        </div>
+        <div id="ar-clino-ring" class="ar-clino-ring">
+          <div id="ar-clino-horiz" class="ar-clino-horiz"></div>
+          <div id="ar-clino-line" class="ar-clino-line"></div>
+          <div id="ar-clino-bubble-wrap" class="ar-clino-bubble-wrap hidden">
+            <div class="ar-clino-bubble-cross-h"></div>
+            <div class="ar-clino-bubble-cross-v"></div>
+            <div class="ar-clino-bubble-ring r15"><span class="ar-clino-bubble-tag">15°</span></div>
+            <div class="ar-clino-bubble-ring r30"><span class="ar-clino-bubble-tag">30°</span></div>
+            <div id="ar-clino-bubble" class="ar-clino-bubble band-low"></div>
+          </div>
+        </div>
+      </div>
+
       <div id="ar-bottom-hud" class="ar-bottom-hud glass-card">
         <div class="ar-bottom-head">
-          <span class="dock-label" style="margin-bottom:0">3D Overlay</span>
+          <span id="ar-bottom-head-title" class="dock-label" style="margin-bottom:0">3D Overlay</span>
           <button id="ar-min-btn" class="mini-btn" type="button" aria-label="Minimize AR controls">Hide ▾</button>
         </div>
-        <div class="ar-bottom-body">
+        <div id="ar-clino-dock" class="ar-clino-dock hidden">
+          <div class="ar-clino-modes" id="ar-clino-modes">
+            <button type="button" data-clino-mode="sight" class="active">Camera Sight</button>
+            <button type="button" data-clino-mode="edge">Phone Edge</button>
+            <button type="button" data-clino-mode="flat">Lay on Skis</button>
+          </div>
+          <div id="ar-clino-guide" class="ar-clino-guide">Aim at a slope's side profile and tilt phone sideways to align the blue line with the slope.</div>
+          <div class="ar-clino-actions">
+            <button id="ar-clino-hold-btn" class="ar-clino-hold-btn" type="button">Hold / Lock Angle</button>
+            <button id="ar-clino-cal-btn" class="ar-clino-cal-btn" type="button">Zero Cal</button>
+          </div>
+        </div>
+        <div id="ar-overlay-body" class="ar-bottom-body">
           <div class="segmented ar-mode-switcher" id="ar-mode-switcher">
             <button data-ar-mode="danger" class="active" type="button">Danger</button>
             <button data-ar-mode="paths" type="button">Paths</button>
@@ -273,6 +365,22 @@ export class ArController {
     this.bottomHudEl = this.deps.container.querySelector('#ar-bottom-hud') as HTMLElement;
     this.bottomMinimizeBtn = this.deps.container.querySelector('#ar-min-btn') as HTMLButtonElement;
     this.arLegendEl = this.deps.container.querySelector('#ar-legend-bar') as HTMLElement;
+    this.crosshairEl = this.deps.container.querySelector('#ar-crosshair') as HTMLElement;
+    this.clinoStageEl = this.deps.container.querySelector('#ar-clino-stage') as HTMLElement;
+    this.clinoRingEl = this.deps.container.querySelector('#ar-clino-ring') as HTMLElement;
+    this.clinoHorizEl = this.deps.container.querySelector('#ar-clino-horiz') as HTMLElement;
+    this.clinoLineEl = this.deps.container.querySelector('#ar-clino-line') as HTMLElement;
+    this.clinoBubbleWrapEl = this.deps.container.querySelector('#ar-clino-bubble-wrap') as HTMLElement;
+    this.clinoBubbleEl = this.deps.container.querySelector('#ar-clino-bubble') as HTMLElement;
+    this.clinoReadoutEl = this.deps.container.querySelector('#ar-clino-readout') as HTMLElement;
+    this.clinoDegEl = this.deps.container.querySelector('#ar-clino-deg') as HTMLElement;
+    this.clinoBandEl = this.deps.container.querySelector('#ar-clino-band') as HTMLElement;
+    this.clinoMetaEl = this.deps.container.querySelector('#ar-clino-meta') as HTMLElement;
+    this.clinoDockEl = this.deps.container.querySelector('#ar-clino-dock') as HTMLElement;
+    this.clinoGuideEl = this.deps.container.querySelector('#ar-clino-guide') as HTMLElement;
+    this.clinoHoldBtn = this.deps.container.querySelector('#ar-clino-hold-btn') as HTMLButtonElement;
+    this.arOverlayBodyEl = this.deps.container.querySelector('#ar-overlay-body') as HTMLElement;
+    this.arBottomHeadTitleEl = this.deps.container.querySelector('#ar-bottom-head-title') as HTMLElement;
 
     this.deps.container
       .querySelector('#ar-exit-btn')
@@ -280,19 +388,64 @@ export class ArController {
 
     this.modeSwitchEl.querySelectorAll<HTMLButtonElement>('.ar-mode-opt').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const nextGps = btn.dataset.locMode === 'gps';
-        if (nextGps === this.useGps) {
-          this.showModeToast(this.useGps);
+        const nextMode = (btn.dataset.locMode as 'gps' | 'map' | 'clino') || 'gps';
+        if (nextMode === this.viewMode) {
+          this.showModeToast(nextMode);
           return;
         }
-        this.useGps = nextGps;
-        this.saveMode(this.useGps);
+        this.viewMode = nextMode;
+        if (nextMode === 'gps' || nextMode === 'map') {
+          this.useGps = nextMode === 'gps';
+          this.saveMode(this.useGps);
+          this.minimapExpanded = false;
+          this.minimapWrapEl.classList.remove('expanded');
+          void this.refreshTerrainOrigin(true);
+        } else {
+          this.setStatus('Inclinometer active · Sight along slope or lay phone flat on skis');
+        }
         this.syncModeSwitchUi();
-        this.minimapExpanded = false;
-        this.minimapWrapEl.classList.remove('expanded');
-        this.showModeToast(this.useGps);
-        void this.refreshTerrainOrigin(true);
+        this.showModeToast(nextMode);
       });
+    });
+
+    this.deps.container
+      .querySelectorAll<HTMLButtonElement>('#ar-clino-modes button')
+      .forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const m = (btn.dataset.clinoMode as 'sight' | 'edge' | 'flat') || 'sight';
+          this.clinoSubMode = m;
+          this.clinoLockedDeg = null;
+          this.clinoHoldBtn.classList.remove('locked');
+          this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
+          this.deps.container
+            .querySelectorAll('#ar-clino-modes button')
+            .forEach((b) => b.classList.toggle('active', b === btn));
+          this.updateClinoGuide();
+        });
+      });
+
+    this.clinoHoldBtn.addEventListener('click', () => {
+      if (this.clinoLockedDeg !== null) {
+        this.clinoLockedDeg = null;
+        this.clinoLockedAspect = null;
+        this.clinoHoldBtn.classList.remove('locked');
+        this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
+      } else {
+        const raw = this.computeCurrentClinoDeg();
+        const heading = normalizeDeg(this.rawHeadingDeg + this.headingOffsetDeg);
+        this.clinoLockedDeg = raw;
+        this.clinoLockedAspect = `${degreesToAspect(heading)} ${String(Math.round(heading)).padStart(3, '0')}°`;
+        this.clinoHoldBtn.classList.add('locked');
+        this.clinoHoldBtn.textContent = `Locked (${Math.round(raw)}°) · Tap to Resume`;
+      }
+    });
+
+    this.deps.container.querySelector('#ar-clino-cal-btn')?.addEventListener('click', () => {
+      const uncal = this.computeUncalibratedClinoDeg();
+      this.clinoZeroOffsetDeg = uncal;
+      this.clinoLockedDeg = null;
+      this.clinoHoldBtn.classList.remove('locked');
+      this.clinoHoldBtn.textContent = 'Hold / Lock Angle';
     });
 
     this.modeToastEl.addEventListener('click', () => {
@@ -322,16 +475,22 @@ export class ArController {
 
     this.deps.container
       .querySelector('#ar-minimap-zoom-in')
+      ?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-in')
       ?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.minimapZoom = Math.min(15, this.minimapZoom + 1);
+        this.minimapZoom = Math.min(16, Math.round(this.minimapZoom) + 1);
       });
 
     this.deps.container
       .querySelector('#ar-minimap-zoom-out')
+      ?.addEventListener('pointerdown', (e) => e.stopPropagation());
+    this.deps.container
+      .querySelector('#ar-minimap-zoom-out')
       ?.addEventListener('click', (e) => {
         e.stopPropagation();
-        this.minimapZoom = Math.max(8, this.minimapZoom - 1);
+        this.minimapZoom = Math.max(6, Math.round(this.minimapZoom) - 1);
       });
 
     this.minimapWrapEl.addEventListener('click', (e) => {
@@ -353,6 +512,23 @@ export class ArController {
     this.minimapCanvas.addEventListener('pointerdown', (e) => {
       if (!this.minimapExpanded) return;
       e.stopPropagation();
+      this.minimapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        this.minimapCanvas.setPointerCapture(e.pointerId);
+      } catch {
+        // ignore synthetic events
+      }
+
+      if (this.minimapPointers.size >= 2) {
+        // Start two-finger pinch-to-zoom
+        const pts = Array.from(this.minimapPointers.values());
+        this.minimapPinchStartDist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        this.minimapPinchStartZoom = this.minimapZoom;
+        this.minimapDragging = false;
+        this.minimapMoved = true;
+        return;
+      }
+
       const center =
         this.minimapCenter ??
         (this.grid ? { lat: this.grid.originLat, lng: this.grid.originLng } : null);
@@ -363,15 +539,25 @@ export class ArController {
       this.minimapDragStartX = e.clientX;
       this.minimapDragStartY = e.clientY;
       this.minimapStartWorldPx = lngLatToWorldPx(center.lng, center.lat, this.minimapZoom);
-      try {
-        this.minimapCanvas.setPointerCapture(e.pointerId);
-      } catch {
-        // ignore synthetic events
-      }
     });
 
     this.minimapCanvas.addEventListener('pointermove', (e) => {
-      if (!this.minimapExpanded || !this.minimapDragging || !this.minimapStartWorldPx) return;
+      if (!this.minimapExpanded) return;
+      if (this.minimapPointers.has(e.pointerId)) {
+        this.minimapPointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+      if (this.minimapPointers.size >= 2 && this.minimapPinchStartDist > 0) {
+        e.stopPropagation();
+        const pts = Array.from(this.minimapPointers.values());
+        const dist = Math.max(10, Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y));
+        this.minimapZoom = Math.max(
+          6,
+          Math.min(16, this.minimapPinchStartZoom + Math.log2(dist / this.minimapPinchStartDist))
+        );
+        this.minimapMoved = true;
+        return;
+      }
+      if (!this.minimapDragging || !this.minimapStartWorldPx) return;
       e.stopPropagation();
       const dx = e.clientX - this.minimapDragStartX;
       const dy = e.clientY - this.minimapDragStartY;
@@ -394,6 +580,20 @@ export class ArController {
     });
 
     const finishMinimapPointer = (e: PointerEvent, allowTapSelect: boolean) => {
+      this.minimapPointers.delete(e.pointerId);
+      if (this.minimapPointers.size > 0) {
+        // Still holding another finger after pinch
+        this.minimapPinchStartDist = 0;
+        this.minimapDragging = false;
+        this.minimapMoved = true;
+        return;
+      }
+      if (this.minimapPinchStartDist > 0) {
+        this.minimapPinchStartDist = 0;
+        this.minimapDragging = false;
+        this.minimapMoved = false;
+        return;
+      }
       if (!this.minimapDragging) return;
       e.stopPropagation();
       const wasMoved = this.minimapMoved;
@@ -422,8 +622,6 @@ export class ArController {
         lng: ((picked.lng + 540) % 360) - 180,
       };
       this.minimapSuppressNextClick = true;
-      this.minimapExpanded = false;
-      this.minimapWrapEl.classList.remove('expanded');
       void this.refreshTerrainOrigin(true);
     };
 
@@ -435,7 +633,7 @@ export class ArController {
         if (!this.minimapExpanded) return;
         e.preventDefault();
         e.stopPropagation();
-        this.minimapZoom = Math.max(8, Math.min(15, this.minimapZoom + (e.deltaY < 0 ? 1 : -1)));
+        this.minimapZoom = Math.max(6, Math.min(16, this.minimapZoom + (e.deltaY < 0 ? 0.6 : -0.6)));
       },
       { passive: false }
     );
@@ -597,6 +795,8 @@ export class ArController {
       // Project rear-camera forward axis (0, 0, -1) into ENU world frame via Z-X'-Y'' matrix
       // to avoid Euler alpha gimbal-lock flips when holding the phone upright (beta ≈ 90°).
       const deg2rad = Math.PI / 180;
+      this.rawBetaDeg = ev.beta;
+      this.rawGammaDeg = ev.gamma;
       const a = ev.alpha * deg2rad;
       const b = ev.beta * deg2rad;
       const g = ev.gamma * deg2rad;
@@ -654,7 +854,11 @@ export class ArController {
   public async start(): Promise<void> {
     if (this.active) return;
     this.active = true;
+    this.cameraState = 'starting';
+    this.grid = null;
+    this.hitBuffer = null;
     this.useGps = this.loadSavedMode();
+    this.viewMode = this.useGps ? 'gps' : 'map';
     this.syncModeSwitchUi();
     this.hasLiveOrientation = false;
     this.hasAbsoluteOrientation = false;
@@ -693,6 +897,17 @@ export class ArController {
     }
     window.addEventListener('deviceorientationabsolute', this.handleOrientation as EventListener);
     window.addEventListener('deviceorientation', this.handleOrientation);
+    try {
+      const dme = window.DeviceMotionEvent as unknown as {
+        requestPermission?: () => Promise<'granted' | 'denied'>;
+      };
+      if (typeof dme?.requestPermission === 'function') {
+        await dme.requestPermission().catch(() => 'denied');
+      }
+    } catch {
+      // ignore
+    }
+    window.addEventListener('devicemotion', this.handleMotion);
 
     // 2. Start rear camera in parallel (graceful fallback if unavailable on desktop)
     const camPromise = (async () => {
@@ -714,11 +929,14 @@ export class ArController {
           this.videoEl.srcObject = this.stream;
           await this.videoEl.play().catch(() => undefined);
           this.videoEl.classList.remove('ar-video-fallback');
+          this.cameraState = 'ready';
         } else {
           this.videoEl.classList.add('ar-video-fallback');
+          this.cameraState = 'failed';
         }
       } catch {
         this.videoEl.classList.add('ar-video-fallback');
+        this.cameraState = 'failed';
       }
     })();
 
@@ -838,17 +1056,75 @@ export class ArController {
 
     const cardinal = degreesToAspect(pose.headingDeg);
     const hStr = String(Math.round(pose.headingDeg)).padStart(3, '0');
-    const pSign = pose.pitchDeg >= 0 ? '+' : '';
-    this.hudHeadingEl.textContent = `${cardinal} · ${hStr}° · Pitch ${pSign}${Math.round(
-      pose.pitchDeg
-    )}°`;
+    this.hudHeadingEl.textContent = `${cardinal} · ${hStr}°`;
 
     const ctx = this.canvasEl.getContext('2d');
     if (!ctx) return;
 
+    if (this.viewMode === 'clino') {
+      const useCam = this.clinoSubMode === 'sight' && Boolean(this.stream);
+      this.videoEl.style.opacity = useCam ? '1' : '0';
+      ctx.clearRect(0, 0, this.canvasEl.width, this.canvasEl.height);
+      if (!useCam) {
+        ctx.fillStyle = '#0b1120';
+        ctx.fillRect(0, 0, this.canvasEl.width, this.canvasEl.height);
+      }
+      const deg = this.clinoLockedDeg !== null ? this.clinoLockedDeg : this.computeCurrentClinoDeg();
+      const rounded = Math.round(deg);
+      const band =
+        rounded < 25
+          ? { cls: 'band-low', label: 'Low Angle (<25°)' }
+          : rounded < 30
+            ? { cls: 'band-caution', label: 'Caution (25°–29°)' }
+            : rounded <= 45
+              ? { cls: 'band-prime', label: 'Prime Slab Zone (30°–45°)' }
+              : { cls: 'band-extreme', label: 'Extreme / Sluffing (>45°)' };
+      this.clinoReadoutEl.className = `ar-clino-readout ${band.cls}`;
+      this.clinoDegEl.textContent = `${rounded}°`;
+      this.clinoBandEl.textContent = this.clinoLockedDeg !== null ? `LOCKED · ${band.label}` : band.label;
+      const aspLabel = this.clinoLockedAspect ?? `${cardinal} ${hStr}°`;
+      const demNote = this.lastDemSlopeDeg !== null ? ` · DEM ${Math.round(this.lastDemSlopeDeg)}°` : '';
+      this.clinoMetaEl.textContent = `Aspect ${aspLabel}${demNote}`;
+      const isBubble = this.clinoSubMode === 'flat';
+      this.clinoStageEl.classList.toggle('is-bubble', isBubble);
+      this.clinoRingEl.classList.toggle('is-bubble', isBubble);
+      this.clinoBubbleWrapEl.classList.toggle('hidden', !isBubble);
+      this.clinoHorizEl.classList.toggle('hidden', isBubble);
+      this.clinoLineEl.classList.toggle('hidden', isBubble);
+
+      if (isBubble) {
+        // 2D bullseye spirit level: bubble floats uphill along (gravX, -gravY) in screen coords
+        const maxR = Math.max(40, this.clinoRingEl.clientWidth * 0.5 - 22);
+        const frac = Math.min(1, deg / 45);
+        let dirX = 0;
+        let dirY = -1;
+        if (this.hasGravity) {
+          const xyMag = Math.hypot(this.gravX, this.gravY);
+          if (xyMag > 0.15) {
+            dirX = this.gravX / xyMag;
+            dirY = -this.gravY / xyMag;
+          }
+        }
+        const bx = dirX * frac * maxR;
+        const by = dirY * frac * maxR;
+        this.clinoBubbleEl.className = `ar-clino-bubble ${band.cls}`;
+        this.clinoBubbleEl.style.transform = `translate(${bx.toFixed(1)}px, ${by.toFixed(1)}px)`;
+      } else if (this.clinoSubMode === 'sight') {
+        // Keep cyan sight bar fixed across the phone screen so you tilt sideways to match the slope;
+        // counter-rotate the dashed horizon line so it stays physically level with the real horizon.
+        const signedRoll = this.computeCameraSightSignedRollDeg();
+        this.clinoLineEl.style.transform = 'rotate(0deg)';
+        this.clinoHorizEl.style.transform = `rotate(${signedRoll.toFixed(1)}deg)`;
+      } else {
+        this.clinoHorizEl.style.transform = 'rotate(0deg)';
+        this.clinoLineEl.style.transform = `rotate(${(-deg).toFixed(1)}deg)`;
+      }
+      return;
+    }
+
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    const isMapView = !this.useGps;
-    const showMapBackdrop = isMapView || !this.stream;
+    const isMapView = this.viewMode === 'map';
+    const showMapBackdrop = isMapView || this.cameraState === 'failed';
     this.videoEl.style.opacity = showMapBackdrop ? '0' : '1';
     this.minimapWrapEl.classList.toggle('hidden', !isMapView);
 
@@ -878,6 +1154,7 @@ export class ArController {
     // Update live center-crosshair slope readout
     const centerHit = lookupArHit(this.grid, this.hitBuffer, 0.5, 0.5);
     if (centerHit) {
+      this.lastDemSlopeDeg = centerHit.slopeDeg;
       const lvl = scoreToLevel(centerHit.dangerScore);
       const color = DANGER_COLORS[lvl];
       const distStr =
@@ -962,14 +1239,17 @@ export class ArController {
     if (this.minimapExpanded) {
       const center = this.minimapCenter ?? { lat: grid.originLat, lng: grid.originLng };
       const z = this.minimapZoom;
+      const tileZ = Math.max(6, Math.min(15, Math.floor(z)));
+      const tileScale = Math.pow(2, z - tileZ);
+      const tilePx = 256 * tileScale;
       const centerPx = lngLatToWorldPx(center.lng, center.lat, z);
       const tlX = centerPx.x - w * 0.5;
       const tlY = centerPx.y - h * 0.5;
-      const maxTile = Math.pow(2, z);
-      const minTx = Math.floor(tlX / 256);
-      const maxTx = Math.floor((tlX + w) / 256);
-      const minTy = Math.max(0, Math.floor(tlY / 256));
-      const maxTy = Math.min(maxTile - 1, Math.floor((tlY + h) / 256));
+      const maxTile = Math.pow(2, tileZ);
+      const minTx = Math.floor(tlX / tilePx);
+      const maxTx = Math.floor((tlX + w) / tilePx);
+      const minTy = Math.max(0, Math.floor(tlY / tilePx));
+      const maxTy = Math.min(maxTile - 1, Math.floor((tlY + h) / tilePx));
 
       ctx.fillStyle = '#0f172a';
       ctx.fillRect(0, 0, w, h);
@@ -977,23 +1257,36 @@ export class ArController {
       for (let ty = minTy; ty <= maxTy; ty++) {
         for (let tx = minTx; tx <= maxTx; tx++) {
           const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
-          const key = `${z}/${ty}/${wrapTx}`;
+          const key = `${tileZ}/${ty}/${wrapTx}`;
           let entry = this.miniTiles.get(key);
           if (!entry) {
-            if (this.miniTiles.size > 120) {
+            if (this.miniTiles.size > 140) {
               const firstKey = this.miniTiles.keys().next().value;
               if (firstKey) this.miniTiles.delete(firstKey);
             }
             this.miniTiles.set(key, 'loading');
-            const img = new Image();
-            img.crossOrigin = 'anonymous';
-            img.onload = () => this.miniTiles.set(key, img);
-            img.onerror = () => this.miniTiles.set(key, 'err');
-            img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${z}/${ty}/${wrapTx}`;
+            void (async () => {
+              const cached = await getOfflineSatBlob(`${tileZ}/${wrapTx}/${ty}`);
+              const img = new Image();
+              img.crossOrigin = 'anonymous';
+              img.onload = () => this.miniTiles.set(key, img);
+              img.onerror = () => this.miniTiles.set(key, 'err');
+              if (cached) {
+                img.src = URL.createObjectURL(cached);
+              } else {
+                img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${tileZ}/${ty}/${wrapTx}`;
+              }
+            })();
             entry = 'loading';
           }
           if (entry instanceof HTMLImageElement) {
-            ctx.drawImage(entry, Math.round(tx * 256 - tlX), Math.round(ty * 256 - tlY), 256, 256);
+            ctx.drawImage(
+              entry,
+              Math.round(tx * tilePx - tlX),
+              Math.round(ty * tilePx - tlY),
+              Math.ceil(tilePx),
+              Math.ceil(tilePx)
+            );
           }
         }
       }
@@ -1014,6 +1307,37 @@ export class ArController {
       );
       ctx.restore();
 
+      // Overlay Esri place, peak, and road reference labels on top of terrain
+      for (let ty = minTy; ty <= maxTy; ty++) {
+        for (let tx = minTx; tx <= maxTx; tx++) {
+          const wrapTx = ((tx % maxTile) + maxTile) % maxTile;
+          const lKey = `${tileZ}/${ty}/${wrapTx}`;
+          let lEntry = this.miniLabelTiles.get(lKey);
+          if (!lEntry) {
+            if (this.miniLabelTiles.size > 140) {
+              const firstKey = this.miniLabelTiles.keys().next().value;
+              if (firstKey) this.miniLabelTiles.delete(firstKey);
+            }
+            this.miniLabelTiles.set(lKey, 'loading');
+            const img = new Image();
+            img.crossOrigin = 'anonymous';
+            img.onload = () => this.miniLabelTiles.set(lKey, img);
+            img.onerror = () => this.miniLabelTiles.set(lKey, 'err');
+            img.src = `https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/${tileZ}/${ty}/${wrapTx}`;
+            lEntry = 'loading';
+          }
+          if (lEntry instanceof HTMLImageElement) {
+            ctx.drawImage(
+              lEntry,
+              Math.round(tx * tilePx - tlX),
+              Math.round(ty * tilePx - tlY),
+              Math.ceil(tilePx),
+              Math.ceil(tilePx)
+            );
+          }
+        }
+      }
+
       // Draw planned route in Mercator coordinates
       if (route && route.points.length >= 2) {
         ctx.save();
@@ -1033,7 +1357,8 @@ export class ArController {
       }
 
       // Draw current AR viewpoint dot & live viewing-direction FOV cone
-      const origPx = lngLatToWorldPx(grid.originLng, grid.originLat, z);
+      const vp = this.customMapOrigin ?? { lat: grid.originLat, lng: grid.originLng };
+      const origPx = lngLatToWorldPx(vp.lng, vp.lat, z);
       const ox = origPx.x - tlX;
       const oy = origPx.y - tlY;
       const hRad = ((pose.headingDeg - 90) * Math.PI) / 180;
@@ -1146,6 +1471,7 @@ export class ArController {
       this.handleOrientation as EventListener
     );
     window.removeEventListener('deviceorientation', this.handleOrientation);
+    window.removeEventListener('devicemotion', this.handleMotion);
     window.removeEventListener('resize', this.resizeCanvas);
     if (this.modeToastTimer !== null) {
       window.clearTimeout(this.modeToastTimer);
@@ -1153,5 +1479,79 @@ export class ArController {
     }
     this.deps.container.classList.add('hidden');
     this.deps.onExit();
+  }
+
+  private handleMotion = (ev: DeviceMotionEvent) => {
+    if (!this.active) return;
+    const acc = ev.accelerationIncludingGravity;
+    if (!acc || acc.x === null || acc.y === null || acc.z === null) return;
+    if (!Number.isFinite(acc.x) || !Number.isFinite(acc.y) || !Number.isFinite(acc.z)) return;
+    const mag = Math.hypot(acc.x, acc.y, acc.z);
+    if (mag < 2) return;
+    if (!this.hasGravity) {
+      this.gravX = acc.x;
+      this.gravY = acc.y;
+      this.gravZ = acc.z;
+      this.hasGravity = true;
+    } else {
+      const a = 0.22;
+      this.gravX = this.gravX + (acc.x - this.gravX) * a;
+      this.gravY = this.gravY + (acc.y - this.gravY) * a;
+      this.gravZ = this.gravZ + (acc.z - this.gravZ) * a;
+    }
+  };
+
+  private updateClinoGuide() {
+    if (!this.clinoGuideEl) return;
+    if (this.clinoSubMode === 'sight') {
+      this.clinoGuideEl.textContent =
+        "Aim at a slope's side profile and tilt phone sideways to align the blue line with the slope.";
+    } else if (this.clinoSubMode === 'edge') {
+      this.clinoGuideEl.textContent =
+        "Sight along the phone's long edge straight up/down the fall line (or rest the edge on a ski pole).";
+    } else {
+      this.clinoGuideEl.textContent =
+        'Lay phone flat on your ski or snowpack — measures true slope steepness in any orientation.';
+    }
+  }
+
+  private computeCameraSightSignedRollDeg(): number {
+    if (this.hasGravity) {
+      const deg = (Math.atan2(this.gravX, this.gravY) * 180) / Math.PI;
+      // Fold to [-90, 90] so tilting left or right measures angle from upright
+      if (deg > 90) return deg - 180;
+      if (deg < -90) return deg + 180;
+      return deg;
+    }
+    return this.rawPitchDeg;
+  }
+
+  private computeUncalibratedClinoDeg(): number {
+    if (this.hasGravity) {
+      const mag = Math.hypot(this.gravX, this.gravY, this.gravZ);
+      if (mag > 2) {
+        if (this.clinoSubMode === 'sight') {
+          // Sideways roll angle in screen plane (0° upright -> 90° horizontal), gimbal-lock free
+          return (Math.atan2(Math.abs(this.gravX), Math.abs(this.gravY)) * 180) / Math.PI;
+        }
+        if (this.clinoSubMode === 'edge') {
+          // Long-edge inclination from horizontal (0° flat/level -> 90° vertical)
+          return (Math.asin(Math.min(1, Math.abs(this.gravY) / mag)) * 180) / Math.PI;
+        }
+        // Lay on Skis: 3D angle of screen plane from horizontal (0° flat -> 90° vertical)
+        return (Math.acos(Math.min(1, Math.abs(this.gravZ) / mag)) * 180) / Math.PI;
+      }
+    }
+    if (this.clinoSubMode === 'flat' && this.hasLiveOrientation) {
+      const bRad = (this.rawBetaDeg * Math.PI) / 180;
+      const gRad = (this.rawGammaDeg * Math.PI) / 180;
+      const cosTilt = Math.min(1, Math.max(0, Math.abs(Math.cos(bRad) * Math.cos(gRad))));
+      return (Math.acos(cosTilt) * 180) / Math.PI;
+    }
+    return Math.min(90, Math.abs(this.rawPitchDeg));
+  }
+
+  private computeCurrentClinoDeg(): number {
+    return Math.max(0, Math.min(90, Math.abs(this.computeUncalibratedClinoDeg() - this.clinoZeroOffsetDeg)));
   }
 }

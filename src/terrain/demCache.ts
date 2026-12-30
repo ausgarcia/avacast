@@ -1,3 +1,4 @@
+import { getOfflineDemBlob } from '../offline/offlineStore';
 import {
   computeSlopeAndAspect,
   decodeTerrarium,
@@ -82,9 +83,13 @@ class DemTileCache {
     y: number
   ): Promise<Float32Array | null> {
     try {
-      const res = await fetch(terrariumTileUrl(z, x, y), { mode: 'cors' });
-      if (!res.ok) return null;
-      const blob = await res.blob();
+      const key = `${z}/${x}/${y}`;
+      let blob = await getOfflineDemBlob(key);
+      if (!blob) {
+        const res = await fetch(terrariumTileUrl(z, x, y), { mode: 'cors' });
+        if (!res.ok) return null;
+        blob = await res.blob();
+      }
       const bitmap = await createImageBitmap(blob);
       const ctx = this.getDecodeCtx();
       if (!ctx) return null;

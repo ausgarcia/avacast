@@ -23,6 +23,8 @@ import {
 
 export type ArOverlayMode = 'danger' | 'paths' | 'slope' | 'aspect' | 'zones' | 'off';
 
+import { getOfflineSatBlob } from '../offline/offlineStore';
+
 const ESRI_SAT_TILE_URL =
   'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 
@@ -32,12 +34,15 @@ async function fetchSatelliteTileRgba(
   y: number
 ): Promise<Uint8ClampedArray | null> {
   try {
-    const url = ESRI_SAT_TILE_URL.replace('{z}', String(z))
-      .replace('{x}', String(x))
-      .replace('{y}', String(y));
-    const res = await fetch(url);
-    if (!res.ok) return null;
-    const blob = await res.blob();
+    let blob = await getOfflineSatBlob(`${z}/${x}/${y}`);
+    if (!blob) {
+      const url = ESRI_SAT_TILE_URL.replace('{z}', String(z))
+        .replace('{x}', String(x))
+        .replace('{y}', String(y));
+      const res = await fetch(url);
+      if (!res.ok) return null;
+      blob = await res.blob();
+    }
     const bmp = await createImageBitmap(blob);
     const canvas = document.createElement('canvas');
     canvas.width = TILE_SIZE;

@@ -205,6 +205,30 @@ export class AvalancheAggregator {
     return p;
   }
 
+  public getForecastsInBounds(
+    bounds: [number, number, number, number]
+  ): NormalizedForecast[] {
+    const out: NormalizedForecast[] = [];
+    for (const fc of this.forecasts.values()) {
+      if (bboxesIntersect(fc.bbox, bounds)) out.push(fc);
+    }
+    return out;
+  }
+
+  public hydrateOfflineForecasts(cached: NormalizedForecast[]): number {
+    let added = 0;
+    for (const fc of cached) {
+      if (!fc || !fc.id) continue;
+      const existing = this.forecasts.get(fc.id);
+      if (!existing || (!existing.detailedLoaded && fc.detailedLoaded)) {
+        this.forecasts.set(fc.id, fc);
+        added++;
+      }
+    }
+    if (added > 0) this.emit();
+    return added;
+  }
+
   public async getObservations(
     forecast: NormalizedForecast
   ): Promise<FieldObservation[]> {
