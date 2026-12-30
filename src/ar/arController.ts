@@ -617,8 +617,6 @@ export class ArController {
         lng: ((picked.lng + 540) % 360) - 180,
       };
       this.minimapSuppressNextClick = true;
-      this.minimapExpanded = false;
-      this.minimapWrapEl.classList.remove('expanded');
       void this.refreshTerrainOrigin(true);
     };
 
@@ -1348,7 +1346,8 @@ export class ArController {
       }
 
       // Draw current AR viewpoint dot & live viewing-direction FOV cone
-      const origPx = lngLatToWorldPx(grid.originLng, grid.originLat, z);
+      const vp = this.customMapOrigin ?? { lat: grid.originLat, lng: grid.originLng };
+      const origPx = lngLatToWorldPx(vp.lng, vp.lat, z);
       const ox = origPx.x - tlX;
       const oy = origPx.y - tlY;
       const hRad = ((pose.headingDeg - 90) * Math.PI) / 180;
